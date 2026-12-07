@@ -30,6 +30,8 @@ jobs:
     uses: ./.github/workflows/build-exe.yml
   publish:
     needs: windows
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
     if: always() && !cancelled() && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
@@ -74,3 +76,20 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" "${files[@]}" --draft --target "$GITHUB_SHA" --title "$RELEASE_TITLE" --notes-file release-app/release-notes.txt
           gh release edit "$RELEASE_TAG" --draft=false --latest
+  cleanup:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Keep latest builds and two stable app releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+        run: python tools/cleanup_release_storage.py --tag "$RELEASE_TAG" --apply

@@ -19,6 +19,8 @@ jobs:
     uses: ./.github/workflows/build-exe.yml
   publish:
     needs: windows
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -66,3 +68,19 @@ jobs:
           PY
           gh release upload "$APP_TAG" release-app/galaxy-reset-windows-*.zip release-app/galaxy-reset-windows-*.zip.sha256
           gh release edit "$APP_TAG" --notes-file release-app/release-notes.txt
+  cleanup:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Keep latest builds and two stable app releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.publish.outputs.tag }}
+        run: python tools/cleanup_release_storage.py --tag "$RELEASE_TAG" --apply
