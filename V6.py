@@ -1160,76 +1160,20 @@ def delete_esim_profiles(serial):
     logging.info('[%s] e-SIM 프로필 확인 시작...', serial)
 
     if not push_dex_if_needed(serial, 'esim_manager.dex'):
-        logging.warning('[%s] esim_manager.dex 없음 — e-SIM 처리 건너뜀', serial)
-        return
+        raise RuntimeError('e-SIM 확인 도구를 기기에 복사하지 못했습니다.')
 
-    # DEX로 e-SIM 프로필 비활성화 + 삭제
     result = run_command([
-        'adb', '-s', serial, 'shell',
-        'CLASSPATH=/data/local/tmp/esim_manager.dex',
+        'adb', '-s', serial, 'shell', 'CLASSPATH=/data/local/tmp/esim_manager.dex',
         'app_process', '/system/bin', 'EsimManager', 'delete-all'
-    ])
-
-    stdout = result.stdout if hasattr(result, 'stdout') else ''
-    stderr = result.stderr if hasattr(result, 'stderr') else ''
-    esim_found = False
-    all_deleted = False
-    all_disabled = False
-    delete_failed = False
-
-    for line in stdout.splitlines():
-        line = line.strip()
-        if line.startswith('ESIM:'):
-            esim_found = True
-            parts = line.split(':', 6)
-            if len(parts) >= 4:
-                logging.info('[%s] e-SIM 발견: subId=%s iccId=%s 캐리어=%s',
-                            serial, parts[1], parts[2], parts[3])
-        elif line.startswith('SUCCESS:NO_ESIM'):
-            logging.info('[%s] e-SIM 프로필 없음', serial)
+    ], timeout=300)
+    lines = (result.stdout or '').splitlines() + (result.stderr or '').splitlines()
+    if result.returncode == 0 and not any(line.startswith('FAIL:') for line in lines):
+        if any(line.startswith(('SUCCESS:NO_ESIM:', 'SUCCESS:ALL_ESIM_DELETED:')) for line in lines):
+            logging.info('[%s] 남은 e-SIM 프로필 없음 확인', serial)
             return
-        elif line.startswith('OK:ESIM_DISABLED'):
-            logging.info('[%s] e-SIM 비활성화 완료: %s', serial, line.split(':', 2)[-1])
-        elif line.startswith('SUCCESS:ALL_ESIM_DISABLED'):
-            all_disabled = True
-            logging.info('[%s] 모든 e-SIM 프로필 비활성화 완료', serial)
-        elif line.startswith('OK:ESIM_DELETED'):
-            logging.info('[%s] e-SIM 삭제 완료: %s', serial, line.split(':', 2)[-1])
-        elif line.startswith('SUCCESS:ALL_ESIM_DELETED'):
-            all_deleted = True
-            logging.info('[%s] 모든 e-SIM 프로필 삭제 완료', serial)
-        elif line.startswith('FAIL:ESIM_DELETE'):
-            delete_failed = True
-            logging.warning('[%s] e-SIM 삭제 실패: %s', serial, line.split(':', 2)[-1])
-        elif line.startswith('FAIL:ESIM_DISABLE'):
-            logging.warning('[%s] e-SIM 비활성화 실패: %s', serial, line.split(':', 2)[-1])
-        elif line.startswith('FAIL:ALL_ESIM_DELETE_FAILED'):
-            delete_failed = True
-            logging.warning('[%s] 모든 e-SIM 삭제 실패', serial)
-        elif line.startswith('DISABLE_METHOD:') or line.startswith('DELETE_METHOD:'):
-            logging.info('[%s] %s', serial, line)
-
-    if stderr:
-        for line in stderr.splitlines():
-            line = line.strip()
-            if line:
-                logging.warning('[%s] [stderr] %s', serial, line)
-
-    # 삭제 실패시에만 수동 안내
-    if esim_found and delete_failed and not all_deleted:
-        run_command([
-            'adb', '-s', serial, 'shell',
-            'am', 'start', '-a', 'android.telephony.euicc.action.MANAGE_EMBEDDED_SUBSCRIPTIONS'
-        ])
-        # 진행률 화면(전용 버퍼) 위에 print()가 겹쳐 쓰이면 깨지고 곧 지워져
-        # 보이지 않는다 — 진행률 행의 노란 표시 + 종료 후 공지로 전달한다.
-        if PROGRESS:
-            PROGRESS.note(serial, 'e-SIM 수동 삭제 필요 — 기기에서 SIM 관리자 확인')
-        add_post_run_notice('[%s] e-SIM 수동 삭제 필요 — SIM 관리자 > eSIM 선택 > 삭제 '
-                            '(기기에 화면을 열어두었습니다)' % serial)
-        logging.warning('[%s] ⚠ e-SIM 수동 삭제 필요 — SIM 관리자 화면을 열었습니다.', serial)
-
-    logging.info('[%s] e-SIM 프로필 처리 완료', serial)
+    run_command(['adb', '-s', serial, 'shell', 'am', 'start', '-a',
+                 'android.telephony.euicc.action.MANAGE_EMBEDDED_SUBSCRIPTIONS'])
+    raise RuntimeError('e-SIM 잔여 프로필 확인 필요 · 기기의 SIM 관리자에서 확인하세요.')
 
 
 def clear_logs_and_cache(serial):
@@ -1258,41 +1202,54 @@ def clear_recent_tasks(serial):
     """최근 앱 목록을 제거합니다 (app_process + DEX 방식)."""
     logging.info('[%s] 최근 앱 목록 제거 중...', serial)
     if not push_dex_if_needed(serial, 'recent_tasks_cleaner.dex'):
-        logging.error('[%s] recent_tasks_cleaner.dex 없음 — 최근 앱 제거 불가', serial)
-        return
+        raise RuntimeError('최근 앱 확인 도구를 기기에 복사하지 못했습니다.')
 
     result = run_command([
-        'adb', '-s', serial, 'shell',
-        'CLASSPATH=/data/local/tmp/recent_tasks_cleaner.dex',
+        'adb', '-s', serial, 'shell', 'CLASSPATH=/data/local/tmp/recent_tasks_cleaner.dex',
         'app_process', '/system/bin', 'RecentTasksCleaner'
     ])
-
-    stdout = result.stdout if hasattr(result, 'stdout') else ''
-    if 'SUCCESS' in stdout:
-        logging.info('[%s] %s', serial, stdout.strip())
-    else:
-        stderr = result.stderr if hasattr(result, 'stderr') else ''
-        logging.warning('[%s] 최근 앱 제거 결과 불확실: %s %s', serial, stdout.strip(), stderr.strip())
+    lines = (result.stdout or '').splitlines() + (result.stderr or '').splitlines()
+    if result.returncode != 0 or 'SUCCESS:RECENTS_EMPTY' not in lines or any(line.startswith('FAIL:') for line in lines):
+        raise RuntimeError('최근 앱 목록이 비어 있는지 확인 필요')
+    logging.info('[%s] 최근 앱 목록 비어 있음 확인', serial)
 
 
 def place_home_apps(serial):
+    run_home_tool(serial, 'SUCCESS:MAIN_HOME_LAYOUT')
+    logging.info('[%s] 메인 홈 1페이지 확인 · 갤러리 / Play 스토어 / LOCARORA / Language', serial)
+
+
+def run_home_tool(serial, expected, argument=''):
     apk_paths = _pc_required(serial, ['shell', 'pm', 'path', '--user', '0', PHONE_APP_PACKAGE])
     base_apk = next((line.removeprefix('package:') for line in apk_paths.stdout.splitlines()
                      if line.startswith('package:/data/app/') and line.endswith('/base.apk')), None)
     if base_apk is None:
         raise RuntimeError('홈 배치 도구 경로를 확인할 수 없습니다.')
     command = ('CLASSPATH=' + shlex.quote(base_apk)
-               + ' app_process /system/bin com.forholiday.galaxyreset.LanguageHomePlacement')
+               + ' app_process /system/bin com.forholiday.galaxyreset.LanguageHomePlacement'
+               + (' ' + shlex.quote(argument) if argument else ''))
     result = run_command(['adb', '-s', serial, 'shell', command], check=True, timeout=180)
     lines = (result.stdout or '').splitlines()
     failure = next((line[5:] for line in lines if line.startswith('FAIL:')), None)
-    if result.returncode != 0 or failure is not None or 'SUCCESS:MAIN_HOME_LAYOUT' not in lines:
+    if result.returncode != 0 or failure is not None or expected not in lines:
+        if argument == '--clear-search-bar':
+            raise RuntimeError('삼성 홈 검색 바 설정 확인 필요 · ' + (failure or '런처 상태를 확인하세요.'))
         raise RuntimeError('홈 배치 확인 필요 · ' + (failure or '메인 홈의 앱 4개 배치를 확인하세요.'))
-    logging.info('[%s] 메인 홈 1페이지 확인 · 갤러리 / Play 스토어 / LOCARORA / Language', serial)
 
 
 def finish_home_setup(serial):
-    clear_recent_tasks(serial)
+    try:
+        clear_recent_tasks(serial)
+    except DeviceLostError:
+        raise
+    except RuntimeError as recents_error:
+        try:
+            place_home_apps(serial)
+        except DeviceLostError:
+            raise
+        except RuntimeError as home_error:
+            raise RuntimeError(f'{recents_error} · {home_error}') from home_error
+        raise
     place_home_apps(serial)
 
 
@@ -1554,37 +1511,26 @@ def reset_launcher_with_clean_home(serial):
     모든 변종에서 자동으로 작동합니다.
     """
     logging.info('[%s] 런처 초기화 1차 — 기본 레이아웃 적용 및 위젯 탐지', serial)
-    run_command(['adb', '-s', serial, 'shell', 'pm', 'clear', 'com.sec.android.app.launcher'])
+    cleared = _pc_required(serial, ['shell', 'pm', 'clear', 'com.sec.android.app.launcher'])
+    if cleared.stdout.strip() != 'Success':
+        raise RuntimeError('삼성 런처 데이터 초기화 확인 필요')
     time.sleep(1)  # 런처 프로세스 종료 + 재시작 대기
     # Samsung 런처는 activity가 실제로 표시될 때 default layout을 적용하고 위젯을 바인딩.
     # pm clear 직후엔 layout이 메모리에 없으므로, am start로 launcher activity를 강제 기동해야 함.
     run_command(['adb', '-s', serial, 'shell', 'am', 'start', '-n',
                  'com.sec.android.app.launcher/.activities.LauncherActivity'])
     time.sleep(4)  # default layout 적용 + 위젯 바인딩 완료 대기
+    run_home_tool(serial, 'SUCCESS:HOME_SEARCH_CHECKED', '--clear-search-bar')
 
     # 런처 호스트에 바인딩된 위젯의 provider 패키지 추출
-    result = run_command(['adb', '-s', serial, 'shell', 'dumpsys', 'appwidget'])
-    if result.returncode != 0 or not (hasattr(result, 'stdout') and result.stdout):
-        # 타임아웃/오류로 빈 결과가 오면 '위젯 없음'으로 오판하지 않는다
-        logging.warning('[%s] 위젯 탐지 실패(dumpsys 오류) — 위젯이 남아있을 수 있음', serial)
-        return
-    dump = result.stdout
+    def query_providers():
+        dump = _pc_required(serial, ['shell', 'dumpsys', 'appwidget']).stdout
+        widgets = re.search(r'(?ms)^\s*Widgets:\s*\n(.*?)^\s*Hosts:', dump)
+        if widgets is None:
+            raise RuntimeError('위젯 영역 조회 실패')
+        return set(re.findall(r'provider=ProviderId[^\n]*cmp:ComponentInfo\{([A-Za-z0-9_.]+)/', widgets[1])) - KEEP_APPS
 
-    providers = set()
-    in_widgets_section = False
-    for line in dump.split('\n'):
-        stripped = line.strip()
-        if stripped.startswith('Widgets:'):
-            in_widgets_section = True
-            continue
-        if stripped.startswith('Hosts:') or stripped.startswith('Grants:'):
-            in_widgets_section = False
-            continue
-        if in_widgets_section and 'provider=ProviderId' in line:
-            match = re.search(r'cmp:ComponentInfo\{([^/]+)/', line)
-            if match:
-                if match.group(1) not in KEEP_APPS:
-                    providers.add(match.group(1))
+    providers = query_providers()
 
     if not providers:
         logging.info('[%s] 바인딩된 위젯 없음 — 2차 clear 생략', serial)
@@ -1617,6 +1563,8 @@ def reset_launcher_with_clean_home(serial):
         # Provider 재활성화 (앱 기능 복원) — 중간 실패 시에도 반드시 실행
         _reenable_packages(serial, providers)
 
+    if query_providers():
+        raise RuntimeError('위젯 앱 복구 후 홈 위젯이 남아 있습니다.')
     logging.info('[%s] 런처 초기화 완료 — 위젯 제거됨, provider 재활성화됨', serial)
 
 
@@ -2056,6 +2004,8 @@ def process_device(serial, locale=None):
             if label == '최근 앱 목록 제거':
                 prepare_wireless_separately(serial)
             try:
+                if label == '최근 앱 목록 제거' and '런처 초기화' in errors:
+                    raise RuntimeError('16단계 런처 초기화를 먼저 완료해야 합니다.')
                 action()
             except (DeviceLostError, RestorationError):
                 raise
