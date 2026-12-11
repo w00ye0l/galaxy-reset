@@ -50,6 +50,17 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(artifact_plan([artifact(1, 1), artifact(2, 2)], runs,
                                       2, '2026-11-03T00:00:00Z'), [artifact(1, 1)])
 
+    def test_completed_concurrent_build_replaces_old_artifact_without_being_deleted(self):
+        runs = {n: dict(status='completed', conclusion='success') for n in (1, 2)}
+        self.assertEqual(artifact_plan([artifact(1, 1), artifact(2, 2)], runs,
+                                      99, '2026-11-01T12:00:00Z'), [artifact(1, 1)])
+
+    def test_active_concurrent_build_does_not_replace_old_good_artifact(self):
+        runs = {1: dict(status='completed', conclusion='success'),
+                2: dict(status='in_progress', conclusion=None)}
+        self.assertEqual(artifact_plan([artifact(1, 1), artifact(2, 2)], runs,
+                                      99, '2026-11-01T12:00:00Z'), [])
+
     def test_apply_refuses_unpublished_release_before_any_delete(self):
         draft = release(3); draft.update(draft=True, assets=[])
         with patch.dict('os.environ', GITHUB_REPOSITORY='owner/repo', GITHUB_RUN_ID='3'), \

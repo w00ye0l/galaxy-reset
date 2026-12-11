@@ -46,8 +46,7 @@ def release_plan(releases, latest_tag, published_tag):
 def artifact_plan(artifacts, runs, current_run_id, cutoff):
     remove = []
     for name in sorted(ARTIFACT_NAMES):
-        group = sorted([a for a in artifacts if a['name'] == name and not a['expired']
-                        and a['created_at'] <= cutoff],
+        group = sorted([a for a in artifacts if a['name'] == name and not a['expired']],
                        key=lambda a: (a['created_at'], a['id']), reverse=True)
         # Keep the newest usable build of each type. Failed builds must not
         # replace a known good artifact; active runs may still need downloads.
@@ -60,6 +59,10 @@ def artifact_plan(artifacts, runs, current_run_id, cutoff):
                 continue
             if success and not kept:
                 kept = True
+                continue
+            # A newer completed concurrent build counts toward retention, but
+            # only artifacts predating this deployment may be removed.
+            if artifact['created_at'] > cutoff or run_id == current_run_id:
                 continue
             remove.append(artifact)
     return remove
@@ -83,21 +86,13 @@ def main():
     releases = release_plan(pages(f'{base}/releases'), latest['tag_name'], args.tag)
     artifacts = pages(f'{base}/actions/artifacts', 'artifacts')
     # The cutoff excludes concurrent builds created after this deployment began.
-    eligible = [a for a in artifacts if a['name'] in ARTIFACT_NAMES
-                and not a['expired'] and a['created_at'] <= current['created_at']]
-    # Current-run artifacts are created after the cutoff but must count as the
-    # newest successful build when deciding whether to retain an older EXE.
-    current_artifacts = [a for a in artifacts if a['name'] in ARTIFACT_NAMES
-                         and not a['expired'] and a['workflow_run']['id'] == run_id]
-    candidates = {a['id']: a for a in eligible + current_artifacts}
+    candidates = {a['id']: a for a in artifacts if a['name'] in ARTIFACT_NAMES and not a['expired']}
     runs = {run_id: current}
     for artifact in candidates.values():
         other_id = artifact['workflow_run']['id']
         if other_id not in runs:
             runs[other_id] = api(f'{base}/actions/runs/{other_id}')
-    # Include this run's artifacts while leaving all other post-start artifacts untouched.
-    cutoff = max([current['created_at']] + [a['created_at'] for a in current_artifacts])
-    obsolete = artifact_plan(list(candidates.values()), runs, run_id, cutoff)
+    obsolete = artifact_plan(list(candidates.values()), runs, run_id, current['created_at'])
     print(json.dumps({'apply': args.apply,
                       'delete_releases': [r['tag_name'] for r in releases],
                       'delete_artifacts': [a['id'] for a in obsolete]}, indent=2), flush=True)
