@@ -1232,8 +1232,6 @@ def run_home_tool(serial, expected, argument=''):
     lines = (result.stdout or '').splitlines()
     failure = next((line[5:] for line in lines if line.startswith('FAIL:')), None)
     if result.returncode != 0 or failure is not None or expected not in lines:
-        if argument == '--clear-search-bar':
-            raise RuntimeError('삼성 홈 검색 바 설정 확인 필요 · ' + (failure or '런처 상태를 확인하세요.'))
         raise RuntimeError('홈 배치 확인 필요 · ' + (failure or '메인 홈의 앱 4개 배치를 확인하세요.'))
 
 
@@ -1520,7 +1518,6 @@ def reset_launcher_with_clean_home(serial):
     run_command(['adb', '-s', serial, 'shell', 'am', 'start', '-n',
                  'com.sec.android.app.launcher/.activities.LauncherActivity'])
     time.sleep(4)  # default layout 적용 + 위젯 바인딩 완료 대기
-    run_home_tool(serial, 'SUCCESS:HOME_SEARCH_CHECKED', '--clear-search-bar')
 
     # 런처 호스트에 바인딩된 위젯의 provider 패키지 추출
     def query_providers():

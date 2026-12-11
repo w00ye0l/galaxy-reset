@@ -380,7 +380,6 @@ final class ResetPipeline {
         if (!cleared.contains("com.sec.android.app.launcher"))
             throw new IOException("삼성 런처 데이터 초기화 확인 필요");
         startLauncher();
-        clearLauncherSearchBar();
         Set<String> providers = awaitWidgets(false);
         if (providers.isEmpty()) return;
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -401,23 +400,10 @@ final class ResetPipeline {
             } finally {
                 restorePending();
             }
-            if (attempt == 1) clearLauncherSearchBar();
             providers = queryWidgetProviders();
             if (providers.isEmpty()) return;
         }
         throw new IOException("위젯 앱 복구 후 홈 위젯이 남아 있습니다.");
-    }
-    private void clearLauncherSearchBar() throws Exception {
-        String failure = "삼성 홈 검색 바 설정 확인 필요";
-        for (int attempt = 0; attempt < 2; attempt++) {
-            Result result = runHomeTool(" --clear-search-bar", 30);
-            List<String> lines = Arrays.asList(result.output.split("\\R"));
-            if (result.code == 0 && !result.truncated && lines.contains("SUCCESS:HOME_SEARCH_CHECKED")) return;
-            failure = lines.stream().filter(line -> line.startsWith("FAIL:"))
-                .map(line -> line.substring(5)).findFirst().orElse(failure);
-            if (attempt == 0) pause(500);
-        }
-        throw new IOException(failure);
     }
     void disableTemporarily(Collection<String> packages) throws Exception {
         for (String pkg : packages) {

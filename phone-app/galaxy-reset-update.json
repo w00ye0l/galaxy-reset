@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "packageName": "com.forholiday.galaxyreset",
-  "versionCode": 34,
-  "versionName": "1.1.30",
+  "versionCode": 35,
+  "versionName": "1.1.31",
   "apkName": "galaxy-reset.apk",
-  "sha256": "d1bc55f2558b1c5a73527abc65bf55bc99574680e847ca078d8acf7299b44319",
+  "sha256": "a5c5c8cde742c2179067697788b048a7e7d86b2cf4e15c8c929eef0d20e47936",
   "size": 174547333
 }
