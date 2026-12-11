@@ -40,7 +40,7 @@ def release_plan(releases, latest_tag, published_tag):
     stable.sort(key=version, reverse=True)
     if not stable or stable[0]['tag_name'] != latest_tag:
         raise ValueError('Latest release must also be the highest stable app version')
-    return stable[2:]
+    return stable[1:]
 
 
 def artifact_plan(artifacts, runs, current_run_id, cutoff):

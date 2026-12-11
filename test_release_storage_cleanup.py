@@ -15,16 +15,19 @@ def artifact(n, run, name='galaxy-reset-v8'):
 
 
 class RetentionTests(unittest.TestCase):
-    def test_keep_two_semantic_versions_regardless_of_api_order(self):
+    def test_keep_latest_semantic_version_regardless_of_api_order(self):
         self.assertEqual(release_plan([release(9), release(11), release(10)],
-                                     'app-v1.1.11', 'app-v1.1.11'), [release(9)])
+                                     'app-v1.1.11', 'app-v1.1.11'), [release(10), release(9)])
+
+    def test_only_release_is_never_deleted(self):
+        self.assertEqual(release_plan([release(31)], 'app-v1.1.31', 'app-v1.1.31'), [])
 
     def test_ignore_drafts_prereleases_and_other_release_series(self):
         draft = release(50); draft['draft'] = True
         preview = release(51); preview['prerelease'] = True
         other = release(1); other['tag_name'] = 'windows-v1.1.1'
         self.assertEqual(release_plan([draft, preview, other, release(3), release(2), release(1)],
-                                     'app-v1.1.3', 'app-v1.1.3'), [release(1)])
+                                     'app-v1.1.3', 'app-v1.1.3'), [release(2), release(1)])
 
     def test_old_version_exe_publish_does_not_prune_releases(self):
         self.assertEqual(release_plan([release(3), release(2), release(1)],
