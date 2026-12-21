@@ -20,6 +20,11 @@ class LauncherWidgetPolicyTests(unittest.TestCase):
                 V6.show_program_title()
             self.assertTrue(any('갤럭시 초기화 1.2.3' in message for message in logs.output))
 
+    def test_invalid_title_never_reaches_native_console_api(self):
+        with patch.object(V6, 'load_phone_bundle', return_value={V6.PHONE_APP_PACKAGE: {'versionName': object()}}):
+            with self.assertRaisesRegex(RuntimeError, '프로그램 버전 정보 오류'):
+                V6.show_program_title()
+
     @staticmethod
     def widget(index, package, options=''):
         return ('  [%d] id=%d\n provider=ProviderId{cmp:ComponentInfo{%s/.Widget}}\n'
@@ -328,7 +333,7 @@ class PhoneSetupTest(unittest.TestCase):
             wait.assert_not_called()
 
     def test_prepare_only_mode_never_enters_reset_pipeline(self):
-        with patch('sys.argv', ['V6.py', '--prepare-phone-only', '--serial', 'TEST']), patch.object(V6, 'load_phone_bundle'), patch.object(V6, 'ensure_essential_apps_installed') as install, patch.object(V6, 'build_pipeline') as pipeline, patch.object(V6, 'prepare_wireless_reset') as wireless:
+        with patch('sys.argv', ['V6.py', '--prepare-phone-only', '--serial', 'TEST']), patch.object(V6, 'load_phone_bundle', return_value={V6.PHONE_APP_PACKAGE: {'versionName': '1.2.3'}}), patch.object(V6, 'ensure_essential_apps_installed') as install, patch.object(V6, 'build_pipeline') as pipeline, patch.object(V6, 'prepare_wireless_reset') as wireless:
             V6.prepare_phone_only_main()
             install.assert_called_once_with('TEST')
             pipeline.assert_not_called()

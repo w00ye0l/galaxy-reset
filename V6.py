@@ -75,7 +75,10 @@ def resource_path(relative_path):
 
 
 def program_title():
-    return '갤럭시 초기화 ' + load_phone_bundle()[PHONE_APP_PACKAGE]['versionName']
+    version = load_phone_bundle()[PHONE_APP_PACKAGE]['versionName']
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise RuntimeError('프로그램 버전 정보 오류')
+    return '갤럭시 초기화 ' + version
 
 
 def show_program_title():
@@ -83,7 +86,10 @@ def show_program_title():
     logging.info('%s', title)
     if os.name == 'nt':
         import ctypes
-        ctypes.windll.kernel32.SetConsoleTitleW(title)
+        set_title = ctypes.windll.kernel32.SetConsoleTitleW
+        set_title.argtypes = [ctypes.c_wchar_p]
+        set_title.restype = ctypes.c_int
+        set_title(title)
 
 
 # ============================================================
