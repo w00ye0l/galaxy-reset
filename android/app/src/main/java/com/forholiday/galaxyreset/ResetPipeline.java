@@ -241,17 +241,31 @@ final class ResetPipeline {
     }
     static Set<String> widgetProviders(String dump) {
         Set<String> result = new LinkedHashSet<>(); boolean widgets = false;
-        Pattern pattern = Pattern.compile("cmp:ComponentInfo\\{([^/]+)/");
+        StringBuilder record = new StringBuilder();
         for (String line : dump.split("\\R")) {
             String stripped = line.trim();
             if (stripped.startsWith("Widgets:")) { widgets = true; continue; }
-            if (stripped.matches("[A-Za-z][A-Za-z ]*:")) { widgets = false; continue; }
-            if (widgets && line.contains("provider=ProviderId")) {
-                Matcher match = pattern.matcher(line);
-                if (match.find() && match.group(1).matches("[A-Za-z0-9_.]+") && !KEEP.contains(match.group(1))) result.add(match.group(1));
+            if (stripped.matches("[A-Za-z][A-Za-z ]*:")) {
+                addWidgetProvider(record.toString(), result); record.setLength(0);
+                widgets = false; continue;
+            }
+            if (widgets) {
+                if (stripped.matches("\\[\\d+\\] id=.*")) {
+                    addWidgetProvider(record.toString(), result); record.setLength(0);
+                }
+                record.append(line).append('\n');
             }
         }
+        addWidgetProvider(record.toString(), result);
         return result;
+    }
+    private static void addWidgetProvider(String record, Set<String> result) {
+        // Samsung Home's integrated search bar is a widget on newer versions.
+        // Keep it, but still remove ordinary Google widgets from the workspace.
+        if (record.contains("searchIndicator=true") && record.contains("qsb_")) return;
+        Pattern pattern = Pattern.compile("provider=ProviderId[^\\n]*cmp:ComponentInfo\\{([A-Za-z0-9_.]+)/");
+        Matcher match = pattern.matcher(record);
+        while (match.find()) if (!KEEP.contains(match.group(1))) result.add(match.group(1));
     }
     static int nonSamsungAccounts(String dump) {
         return accountTypes(dump).stream().mapToInt(type -> !type.startsWith("com.samsung") && !type.startsWith("com.osp.app.signin") ? 1 : 0).sum();
@@ -380,7 +394,6 @@ final class ResetPipeline {
         if (!cleared.contains("com.sec.android.app.launcher"))
             throw new IOException("삼성 런처 데이터 초기화 확인 필요");
         startLauncher();
-        clearLauncherSearchBar();
         Set<String> providers = awaitWidgets(false);
         if (providers.isEmpty()) return;
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -401,23 +414,10 @@ final class ResetPipeline {
             } finally {
                 restorePending();
             }
-            if (attempt == 1) clearLauncherSearchBar();
             providers = queryWidgetProviders();
             if (providers.isEmpty()) return;
         }
         throw new IOException("위젯 앱 복구 후 홈 위젯이 남아 있습니다.");
-    }
-    private void clearLauncherSearchBar() throws Exception {
-        String failure = "삼성 홈 검색 바 설정 확인 필요";
-        for (int attempt = 0; attempt < 2; attempt++) {
-            Result result = runHomeTool(" --clear-search-bar", 30);
-            List<String> lines = Arrays.asList(result.output.split("\\R"));
-            if (result.code == 0 && !result.truncated && lines.contains("SUCCESS:HOME_SEARCH_CHECKED")) return;
-            failure = lines.stream().filter(line -> line.startsWith("FAIL:"))
-                .map(line -> line.substring(5)).findFirst().orElse(failure);
-            if (attempt == 0) pause(500);
-        }
-        throw new IOException(failure);
     }
     void disableTemporarily(Collection<String> packages) throws Exception {
         for (String pkg : packages) {

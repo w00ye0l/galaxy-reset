@@ -74,6 +74,24 @@ def resource_path(relative_path):
     return os.path.join(os.path.abspath('.'), relative_path)
 
 
+def program_title():
+    version = load_phone_bundle()[PHONE_APP_PACKAGE]['versionName']
+    if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise RuntimeError('프로그램 버전 정보 오류')
+    return '갤럭시 초기화 ' + version
+
+
+def show_program_title():
+    title = program_title()
+    logging.info('%s', title)
+    if os.name == 'nt':
+        import ctypes
+        set_title = ctypes.windll.kernel32.SetConsoleTitleW
+        set_title.argtypes = [ctypes.c_wchar_p]
+        set_title.restype = ctypes.c_int
+        set_title(title)
+
+
 # ============================================================
 # 0. 진행률 콘솔
 # ============================================================
@@ -174,6 +192,7 @@ class ProgressConsole:
 
     def __init__(self, total_steps):
         self.total_steps = total_steps
+        self.title = program_title()
         self.states = {}
         self.order = []
         self.lock = threading.Lock()
@@ -310,7 +329,7 @@ class ProgressConsole:
         bar_width = max(8, min(18, columns - 46)) if compact else max(8, min(34, columns - 26))
         lines = []
 
-        lines.append(' ' + self.WHITE + '갤럭시 초기화 V8' + self.RESET +
+        lines.append(' ' + self.WHITE + self.title + self.RESET +
                      self.DIM + '   기기 %d대' % len(order) + self.RESET)
         summary_color = self.GREEN if (all_settled and not failed) else self.WHITE
         summary = (self.DIM + ' 완료 ' + self.RESET + summary_color +
@@ -1232,8 +1251,6 @@ def run_home_tool(serial, expected, argument=''):
     lines = (result.stdout or '').splitlines()
     failure = next((line[5:] for line in lines if line.startswith('FAIL:')), None)
     if result.returncode != 0 or failure is not None or expected not in lines:
-        if argument == '--clear-search-bar':
-            raise RuntimeError('삼성 홈 검색 바 설정 확인 필요 · ' + (failure or '런처 상태를 확인하세요.'))
         raise RuntimeError('홈 배치 확인 필요 · ' + (failure or '메인 홈의 앱 4개 배치를 확인하세요.'))
 
 
@@ -1499,6 +1516,19 @@ def block_galaxy_store_auto_restore(serial):
     logging.info('[%s] Galaxy Store 자동 복원 차단 완료', serial)
 
 
+def launcher_widget_providers(dump):
+    """Return removable widget providers, preserving Samsung Home's search bar."""
+    widgets = re.search(r'(?ms)^\s*Widgets:\s*\n(.*?)^\s*Hosts:', dump)
+    if widgets is None:
+        raise RuntimeError('위젯 영역 조회 실패')
+    providers = set()
+    for record in re.split(r'(?m)^\s*\[\d+\] id=', widgets[1]):
+        if 'searchIndicator=true' in record and 'qsb_' in record:
+            continue
+        providers.update(re.findall(r'provider=ProviderId[^\n]*cmp:ComponentInfo\{([A-Za-z0-9_.]+)/', record))
+    return providers - KEEP_APPS
+
+
 def reset_launcher_with_clean_home(serial):
     """런처 초기화 + 홈화면에 바인딩된 모든 위젯 제거.
 
@@ -1520,15 +1550,11 @@ def reset_launcher_with_clean_home(serial):
     run_command(['adb', '-s', serial, 'shell', 'am', 'start', '-n',
                  'com.sec.android.app.launcher/.activities.LauncherActivity'])
     time.sleep(4)  # default layout 적용 + 위젯 바인딩 완료 대기
-    run_home_tool(serial, 'SUCCESS:HOME_SEARCH_CHECKED', '--clear-search-bar')
 
     # 런처 호스트에 바인딩된 위젯의 provider 패키지 추출
     def query_providers():
         dump = _pc_required(serial, ['shell', 'dumpsys', 'appwidget']).stdout
-        widgets = re.search(r'(?ms)^\s*Widgets:\s*\n(.*?)^\s*Hosts:', dump)
-        if widgets is None:
-            raise RuntimeError('위젯 영역 조회 실패')
-        return set(re.findall(r'provider=ProviderId[^\n]*cmp:ComponentInfo\{([A-Za-z0-9_.]+)/', widgets[1])) - KEEP_APPS
+        return launcher_widget_providers(dump)
 
     providers = query_providers()
 
@@ -2150,6 +2176,7 @@ def report_run(devices, failures, log_buffer, activity='초기화'):
 
 def main():
     load_phone_bundle(verify_hash=True)
+    show_program_title()
     load_nmap_bundle(verify_hash=True)
     load_filemanager_bundle(verify_hash=True)
     # 메뉴·표의 색상 표시 (진행률 화면과 동일한 VT 경로, 미지원 콘솔이면 무색)
@@ -2200,6 +2227,7 @@ def prepare_phone_only_main():
     parser.add_argument('--serial', action='append', help='대상 USB 시리얼, 여러 번 지정 가능')
     args = parser.parse_args()
     load_phone_bundle(verify_hash=True)
+    show_program_title()
     load_nmap_bundle(verify_hash=True)
     load_filemanager_bundle(verify_hash=True)
     devices = args.serial or get_connected_devices()

@@ -196,6 +196,42 @@ public class ResetPipelineTest {
         };
         assertEquals(Set.of("com.widget"), new ResetPipeline(fake, p -> {}, Set.of()).queryWidgetProviders());
     }
+    @Test public void integratedSearchBarDoesNotBlockWidgetCleanup() {
+        String dump = "Widgets:\n  [0] id=119\n"
+            + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"
+            + " options=Bundle[{searchIndicator=true, qsb_blur_mode=1}]\nHosts:\n";
+        assertTrue(ResetPipeline.widgetProviders(dump).isEmpty());
+    }
+    @Test public void integratedSearchFlagsDoNotHideOtherWidgetsOrOrdinaryGoogleWidgets() {
+        String dump = "Widgets:\n  [0] id=119\n"
+            + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"
+            + " options=Bundle[{searchIndicator=true, qsb_blur_mode=1}]\n"
+            + "  [1] id=120\n provider=ProviderId{cmp:ComponentInfo{com.sec.android.daemonapp/.WeatherWidget}}\n"
+            + "  [2] id=121\n provider=ProviderId{cmp:ComponentInfo{com.samsung.android.smartsuggestions/.SuggestionWidget}}\n"
+            + "  [3] id=122\n provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.UserSearchWidget}}\n"
+            + " options=Bundle[{searchIndicator=false, qsb_blur_mode=1}]\nHosts:\n";
+        assertEquals(Set.of("com.sec.android.daemonapp", "com.samsung.android.smartsuggestions",
+            "com.google.android.googlequicksearchbox"), ResetPipeline.widgetProviders(dump));
+    }
+    @Test public void launcherResetDoesNotRequireSearchBarSettings() throws Exception {
+        Fake fake = new Fake() {
+            @Override public ResetPipeline.Result run(String command, int seconds) {
+                commands.add(command);
+                if (command.contains("LanguageHomePlacement"))
+                    throw new AssertionError("Launcher reset must not open search settings");
+                if (command.startsWith("pm list packages"))
+                    return new ResetPipeline.Result(0, "package:com.sec.android.app.launcher\n");
+                if (command.startsWith("am start -W")) return new ResetPipeline.Result(0, "Status: ok");
+                if (command.equals(ResetPipeline.WIDGET_QUERY)) return new ResetPipeline.Result(0, "Widgets:\nHosts:\n");
+                return new ResetPipeline.Result(0, "Success");
+            }
+        };
+        ResetPipeline pipeline = new ResetPipeline(fake, p -> {}, Set.of());
+        pipeline.step(15, "ja-JP", "SM-S918N");
+        assertTrue(pipeline.cleared.contains("com.sec.android.app.launcher"));
+        assertTrue(fake.commands.contains(ResetPipeline.WIDGET_QUERY));
+        assertTrue(pipeline.warnings.isEmpty());
+    }
     @Test public void launcherRestoresDisabledProvidersWhenRestartFails() {
         Fake fake = new Fake() {
             int starts;
@@ -206,7 +242,6 @@ public class ResetPipelineTest {
                 if (command.startsWith("am start -W"))
                     return new ResetPipeline.Result(0, ++starts == 1 ? "Status: ok" : "Status: timeout");
                 if (command.startsWith("pm path")) return new ResetPipeline.Result(0, "package:/data/app/test/base.apk");
-                if (command.endsWith("--clear-search-bar")) return new ResetPipeline.Result(0, "SUCCESS:HOME_SEARCH_CHECKED");
                 if (command.equals(ResetPipeline.WIDGET_QUERY))
                     return new ResetPipeline.Result(0, "Widgets:\n provider=ProviderId{cmp:ComponentInfo{com.widget/.Widget}}\nHosts:\n");
                 return new ResetPipeline.Result(0, "Success");

@@ -120,8 +120,7 @@ class FakeFleet:
         if cmd[3:7] == ['shell', 'cmd', 'appops', 'get']:
             return _cp(cmd, 0, 'WRITE_SETTINGS: allow\n')
         if 'LanguageHomePlacement' in cmd[-1]:
-            if cmd[-1].endswith('--clear-search-bar'):
-                return _cp(cmd, 0, 'SUCCESS:HOME_SEARCH_CHECKED\n')
+            assert not cmd[-1].endswith('--clear-search-bar'), '검색바 설정은 초기화 대상이 아닙니다.'
             return _cp(cmd, 0, 'SUCCESS:MAIN_HOME_LAYOUT\n')
         if cmd[-2:] == ['EsimManager', 'delete-all']:
             return _cp(cmd, 0, 'SUCCESS:NO_ESIM:No eSIM profiles found\n')
