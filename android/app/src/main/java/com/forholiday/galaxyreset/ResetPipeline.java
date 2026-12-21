@@ -241,17 +241,31 @@ final class ResetPipeline {
     }
     static Set<String> widgetProviders(String dump) {
         Set<String> result = new LinkedHashSet<>(); boolean widgets = false;
-        Pattern pattern = Pattern.compile("cmp:ComponentInfo\\{([^/]+)/");
+        StringBuilder record = new StringBuilder();
         for (String line : dump.split("\\R")) {
             String stripped = line.trim();
             if (stripped.startsWith("Widgets:")) { widgets = true; continue; }
-            if (stripped.matches("[A-Za-z][A-Za-z ]*:")) { widgets = false; continue; }
-            if (widgets && line.contains("provider=ProviderId")) {
-                Matcher match = pattern.matcher(line);
-                if (match.find() && match.group(1).matches("[A-Za-z0-9_.]+") && !KEEP.contains(match.group(1))) result.add(match.group(1));
+            if (stripped.matches("[A-Za-z][A-Za-z ]*:")) {
+                addWidgetProvider(record.toString(), result); record.setLength(0);
+                widgets = false; continue;
+            }
+            if (widgets) {
+                if (stripped.matches("\\[\\d+\\] id=.*")) {
+                    addWidgetProvider(record.toString(), result); record.setLength(0);
+                }
+                record.append(line).append('\n');
             }
         }
+        addWidgetProvider(record.toString(), result);
         return result;
+    }
+    private static void addWidgetProvider(String record, Set<String> result) {
+        // Samsung Home's integrated search bar is a widget on newer versions.
+        // Keep it, but still remove ordinary Google widgets from the workspace.
+        if (record.contains("searchIndicator=true") && record.contains("qsb_")) return;
+        Pattern pattern = Pattern.compile("provider=ProviderId[^\\n]*cmp:ComponentInfo\\{([A-Za-z0-9_.]+)/");
+        Matcher match = pattern.matcher(record);
+        while (match.find()) if (!KEEP.contains(match.group(1))) result.add(match.group(1));
     }
     static int nonSamsungAccounts(String dump) {
         return accountTypes(dump).stream().mapToInt(type -> !type.startsWith("com.samsung") && !type.startsWith("com.osp.app.signin") ? 1 : 0).sum();

@@ -196,6 +196,23 @@ public class ResetPipelineTest {
         };
         assertEquals(Set.of("com.widget"), new ResetPipeline(fake, p -> {}, Set.of()).queryWidgetProviders());
     }
+    @Test public void integratedSearchBarDoesNotBlockWidgetCleanup() {
+        String dump = "Widgets:\n  [0] id=119\n"
+            + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"
+            + " options=Bundle[{searchIndicator=true, qsb_blur_mode=1}]\nHosts:\n";
+        assertTrue(ResetPipeline.widgetProviders(dump).isEmpty());
+    }
+    @Test public void integratedSearchFlagsDoNotHideOtherWidgetsOrOrdinaryGoogleWidgets() {
+        String dump = "Widgets:\n  [0] id=119\n"
+            + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"
+            + " options=Bundle[{searchIndicator=true, qsb_blur_mode=1}]\n"
+            + "  [1] id=120\n provider=ProviderId{cmp:ComponentInfo{com.sec.android.daemonapp/.WeatherWidget}}\n"
+            + "  [2] id=121\n provider=ProviderId{cmp:ComponentInfo{com.samsung.android.smartsuggestions/.SuggestionWidget}}\n"
+            + "  [3] id=122\n provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.UserSearchWidget}}\n"
+            + " options=Bundle[{searchIndicator=false, qsb_blur_mode=1}]\nHosts:\n";
+        assertEquals(Set.of("com.sec.android.daemonapp", "com.samsung.android.smartsuggestions",
+            "com.google.android.googlequicksearchbox"), ResetPipeline.widgetProviders(dump));
+    }
     @Test public void launcherResetDoesNotRequireSearchBarSettings() throws Exception {
         Fake fake = new Fake() {
             @Override public ResetPipeline.Result run(String command, int seconds) {

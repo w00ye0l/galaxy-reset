@@ -11,6 +11,39 @@ from unittest.mock import patch
 import V6
 
 
+class LauncherWidgetPolicyTests(unittest.TestCase):
+    def test_console_version_follows_bundled_app(self):
+        with patch.object(V6, 'load_phone_bundle', return_value={V6.PHONE_APP_PACKAGE: {'versionName': '1.2.3'}}):
+            console = V6.ProgressConsole(19)
+            self.assertIn('갤럭시 초기화 1.2.3', console._compose()[0])
+            with self.assertLogs(level='INFO') as logs:
+                V6.show_program_title()
+            self.assertTrue(any('갤럭시 초기화 1.2.3' in message for message in logs.output))
+
+    @staticmethod
+    def widget(index, package, options=''):
+        return ('  [%d] id=%d\n provider=ProviderId{cmp:ComponentInfo{%s/.Widget}}\n'
+                ' options=Bundle[{%s}]\n') % (index, index, package, options)
+
+    def test_integrated_search_bar_is_allowed(self):
+        dump = 'Widgets:\n' + self.widget(0, 'com.google.android.googlequicksearchbox',
+                                          'searchIndicator=true, qsb_blur_mode=1') + 'Hosts:\n'
+        self.assertEqual(set(), V6.launcher_widget_providers(dump))
+
+    def test_weather_suggestions_and_ordinary_google_widgets_still_require_removal(self):
+        packages = {'com.sec.android.daemonapp', 'com.samsung.android.smartsuggestions',
+                    'com.google.android.googlequicksearchbox'}
+        dump = 'Widgets:\n' + self.widget(0, 'com.google.android.googlequicksearchbox',
+                                          'searchIndicator=true, qsb_blur_mode=1')
+        dump += ''.join(self.widget(i, pkg) for i, pkg in enumerate(sorted(packages), 1))
+        dump += 'Hosts:\n'
+        self.assertEqual(packages, V6.launcher_widget_providers(dump))
+
+    def test_unreadable_widget_section_still_fails(self):
+        with self.assertRaisesRegex(RuntimeError, '위젯 영역 조회 실패'):
+            V6.launcher_widget_providers('Error: permission denied')
+
+
 class FakeDevice:
     def __init__(self):
         self.bundle = V6.load_phone_bundle()
