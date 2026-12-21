@@ -45,7 +45,7 @@ jobs:
       - uses: actions/download-artifact@v5
         if: needs.windows.result == 'success'
         with:
-          name: galaxy-reset-v8
+          name: ${{ needs.windows.outputs.artifact_name }}
           path: release-exe
       - name: Prepare signed APK and update metadata
         id: prepare

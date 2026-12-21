@@ -6,7 +6,12 @@ import re
 import subprocess
 
 
-ARTIFACT_NAMES = {'galaxy-reset-debug-apk', 'galaxy-reset-v8'}
+def artifact_kind(name):
+    if name == 'galaxy-reset-debug-apk':
+        return 'apk'
+    if name == 'galaxy-reset-v8' or re.fullmatch(r'galaxy-reset-windows-\d+\.\d+\.\d+', name):
+        return 'exe'
+    return None
 
 
 def api(path, method='GET'):
@@ -45,8 +50,8 @@ def release_plan(releases, latest_tag, published_tag):
 
 def artifact_plan(artifacts, runs, current_run_id, cutoff):
     remove = []
-    for name in sorted(ARTIFACT_NAMES):
-        group = sorted([a for a in artifacts if a['name'] == name and not a['expired']],
+    for kind in ('apk', 'exe'):
+        group = sorted([a for a in artifacts if artifact_kind(a['name']) == kind and not a['expired']],
                        key=lambda a: (a['created_at'], a['id']), reverse=True)
         # Keep the newest usable build of each type. Failed builds must not
         # replace a known good artifact; active runs may still need downloads.
@@ -86,7 +91,7 @@ def main():
     releases = release_plan(pages(f'{base}/releases'), latest['tag_name'], args.tag)
     artifacts = pages(f'{base}/actions/artifacts', 'artifacts')
     # The cutoff excludes concurrent builds created after this deployment began.
-    candidates = {a['id']: a for a in artifacts if a['name'] in ARTIFACT_NAMES and not a['expired']}
+    candidates = {a['id']: a for a in artifacts if artifact_kind(a['name']) is not None and not a['expired']}
     runs = {run_id: current}
     for artifact in candidates.values():
         other_id = artifact['workflow_run']['id']

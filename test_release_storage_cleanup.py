@@ -53,6 +53,19 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(artifact_plan([artifact(1, 1), artifact(2, 2)], runs,
                                       2, '2026-11-03T00:00:00Z'), [artifact(1, 1)])
 
+    def test_versioned_exe_artifacts_share_retention_with_legacy_name(self):
+        artifacts = [artifact(1, 1), artifact(2, 2, 'galaxy-reset-windows-1.1.31'),
+                     artifact(3, 3, 'galaxy-reset-windows-1.1.32'),
+                     artifact(1, 1, 'galaxy-reset-windows-unrelated')]
+        runs = {n: dict(status='completed', conclusion='success') for n in (1, 2, 3)}
+        self.assertEqual(artifact_plan(artifacts, runs, 3, '2026-11-04T00:00:00Z'), artifacts[1::-1])
+
+    def test_failed_versioned_exe_does_not_replace_good_legacy_build(self):
+        artifacts = [artifact(1, 1), artifact(2, 2, 'galaxy-reset-windows-1.1.32')]
+        runs = {1: dict(status='completed', conclusion='success'),
+                2: dict(status='completed', conclusion='failure')}
+        self.assertEqual(artifact_plan(artifacts, runs, 99, '2026-11-03T00:00:00Z'), [artifacts[1]])
+
     def test_completed_concurrent_build_replaces_old_artifact_without_being_deleted(self):
         runs = {n: dict(status='completed', conclusion='success') for n in (1, 2)}
         self.assertEqual(artifact_plan([artifact(1, 1), artifact(2, 2)], runs,

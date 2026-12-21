@@ -3,7 +3,9 @@
 `Publish App Update`와 `Publish Windows EXE`는 게시 작업 성공 후에만
 `cleanup` 작업을 실행합니다. 새 APK 게시 또는 EXE 업로드가 실패하면 정리하지 않습니다.
 
-- Actions: `galaxy-reset-debug-apk`, `galaxy-reset-v8` 각각 최신 정상 빌드 1개 보존.
+- Actions: `galaxy-reset-debug-apk`, `galaxy-reset-windows-버전` 각각 최신 정상 빌드 1개 보존.
+  EXE 결과물 이름은 동봉 앱 버전에서 자동 생성합니다(예: `galaxy-reset-windows-1.1.32`).
+  이전 `galaxy-reset-v8`과 버전별 EXE 결과물은 모두 같은 종류로 묶어서 최신 1개만 남깁니다.
   진행 중인 빌드와 이번 배포 시작 이후의 다른 빌드 결과물은 건드리지 않습니다.
 - Releases: `app-v숫자.숫자.숫자` 형식의 정식 릴리스 중 최신 버전 1개만 보존.
   이전 릴리스의 첨부 파일도 함께 삭제하므로 예전 버전 다운로드 링크는 사용할 수 없게 됩니다.

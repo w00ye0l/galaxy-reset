@@ -6,6 +6,10 @@ on:
       - 'v*'
   workflow_dispatch:
   workflow_call:
+    outputs:
+      artifact_name:
+        description: Versioned Windows EXE artifact name
+        value: ${{ jobs.build.outputs.artifact_name }}
 
 permissions:
   contents: read
@@ -13,6 +17,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -28,6 +34,17 @@ jobs:
 
       - name: Install PyInstaller
         run: pip install pyinstaller
+
+      - name: Set versioned artifact name
+        id: version
+        shell: python
+        run: |
+          import json, os, re
+          with open('phone-app/galaxy-reset-update.json', encoding='utf-8') as source:
+              version = json.load(source)['versionName']
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid app version'
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              output.write(f'artifact_name=galaxy-reset-windows-{version}\n')
 
       - name: Verify bundled phone APKs
         run: python tools/prepare_phone_bundle.py --check
@@ -49,5 +66,5 @@ jobs:
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v5
         with:
-          name: galaxy-reset-v8
+          name: ${{ steps.version.outputs.artifact_name }}
           path: dist/갤럭시 초기화 V8.exe
