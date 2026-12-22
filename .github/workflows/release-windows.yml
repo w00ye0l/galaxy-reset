@@ -38,6 +38,7 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF_NAME: ${{ github.ref_name }}
+          EXE_NAME: ${{ needs.windows.outputs.exe_name }}
         run: |
           python - <<'PY'
           import json, os, re
@@ -45,7 +46,7 @@ jobs:
           if os.environ['EVENT_NAME'] == 'push':
               assert re.fullmatch('windows-v' + re.escape(version) + r'(?:-build[1-9][0-9]*)?', os.environ['REF_NAME']), 'Windows tag must match bundled app version'
           PY
-          python tools/prepare_app_release.py --exe 'release-exe/갤럭시 초기화 V8.exe' --output release-app --github-output "$GITHUB_OUTPUT"
+          python tools/prepare_app_release.py --exe "release-exe/$EXE_NAME" --output release-app --github-output "$GITHUB_OUTPUT"
       - name: Verify existing release and publish Windows assets
         env:
           GH_TOKEN: ${{ github.token }}

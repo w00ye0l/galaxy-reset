@@ -2,6 +2,11 @@
 # PyInstaller spec file for V6.py
 # 사용법: pyinstaller V6.spec
 import json
+import re
+with open('phone-app/galaxy-reset-update.json', encoding='utf-8') as source:
+    app_version = json.load(source)['versionName']
+if not re.fullmatch(r'\d+\.\d+\.\d+', app_version):
+    raise ValueError('Invalid app version for Windows EXE name')
 with open('nmap-bundle.json', encoding='utf-8') as source:
     nmap_files = [(item['file'], '.') for item in json.load(source)['apks']]
 
@@ -46,7 +51,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='갤럭시 초기화 V8',
+    name='갤럭시 초기화 ' + app_version,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

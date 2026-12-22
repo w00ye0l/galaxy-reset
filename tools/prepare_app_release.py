@@ -6,10 +6,15 @@ import shutil
 import struct
 import zipfile
 from pathlib import Path
-from prepare_phone_bundle import ROOT, DEST, check, sha256
+if __package__:
+    from .prepare_phone_bundle import ROOT, DEST, check, sha256
+else:
+    from prepare_phone_bundle import ROOT, DEST, check, sha256
 
 
 def package_windows(exe, output, version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+', version):
+        raise ValueError('Windows version must be major.minor.patch')
     with exe.open('rb') as source:
         header = source.read(64)
         if len(header) != 64 or header[:2] != b'MZ':
@@ -22,7 +27,7 @@ def package_windows(exe, output, version):
             raise ValueError('Invalid Windows PE signature')
     archive = output / ('galaxy-reset-windows-' + version + '.zip')
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-        bundle.write(exe, arcname=exe.name)
+        bundle.write(exe, arcname='갤럭시 초기화 ' + version + '.exe')
     digest = sha256(archive)
     archive.with_suffix('.zip.sha256').write_text(digest + '  ' + archive.name + '\n', encoding='utf-8')
     return archive

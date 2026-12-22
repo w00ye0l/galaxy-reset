@@ -10,6 +10,9 @@ on:
       artifact_name:
         description: Versioned Windows EXE artifact name
         value: ${{ jobs.build.outputs.artifact_name }}
+      exe_name:
+        description: Versioned Windows executable filename
+        value: ${{ jobs.build.outputs.exe_name }}
 
 permissions:
   contents: read
@@ -19,6 +22,7 @@ jobs:
     runs-on: windows-latest
     outputs:
       artifact_name: ${{ steps.version.outputs.artifact_name }}
+      exe_name: ${{ steps.version.outputs.exe_name }}
     env:
       PYTHONUTF8: '1'
       PYTHONIOENCODING: utf-8
@@ -45,12 +49,13 @@ jobs:
           assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid app version'
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'artifact_name=galaxy-reset-windows-{version}\n')
+              output.write(f'exe_name=갤럭시 초기화 {version}.exe\n')
 
       - name: Verify bundled phone APKs
         run: python tools/prepare_phone_bundle.py --check
 
       - name: Test phone provisioning
-        run: python -m unittest -v test_phone_setup test_phone_autostart test_naver_account_cleanup
+        run: python -m unittest -v test_phone_setup test_phone_autostart test_naver_account_cleanup test_app_release
 
       - name: Test reset fleet and account failure propagation
         run: python test_simulation.py
@@ -59,12 +64,14 @@ jobs:
         run: pyinstaller V6.spec
 
       - name: Verify frozen EXE starts without device actions
+        env:
+          EXE_NAME: ${{ steps.version.outputs.exe_name }}
         run: |
-          & '.\dist\갤럭시 초기화 V8.exe' --prepare-phone-only --help
+          & (Join-Path 'dist' $env:EXE_NAME) --prepare-phone-only --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload EXE artifact
         uses: actions/upload-artifact@v5
         with:
           name: ${{ steps.version.outputs.artifact_name }}
-          path: dist/갤럭시 초기화 V8.exe
+          path: dist/${{ steps.version.outputs.exe_name }}

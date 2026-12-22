@@ -5,6 +5,7 @@
 
 - Actions: `galaxy-reset-debug-apk`, `galaxy-reset-windows-버전` 각각 최신 정상 빌드 1개 보존.
   EXE 결과물 이름은 동봉 앱 버전에서 자동 생성합니다(예: `galaxy-reset-windows-1.1.32`).
+  압축 안의 실행 파일도 같은 버전을 표시합니다(예: `갤럭시 초기화 1.1.32.exe`).
   이전 `galaxy-reset-v8`과 버전별 EXE 결과물은 모두 같은 종류로 묶어서 최신 1개만 남깁니다.
   진행 중인 빌드와 이번 배포 시작 이후의 다른 빌드 결과물은 건드리지 않습니다.
 - Releases: `app-v숫자.숫자.숫자` 형식의 정식 릴리스 중 최신 버전 1개만 보존.

@@ -51,10 +51,14 @@ jobs:
         id: prepare
         env:
           RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          EXE_NAME: ${{ needs.windows.outputs.exe_name }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
           args=(--tag "$RELEASE_TAG" --output release-app --github-output "$GITHUB_OUTPUT")
-          if [ -f 'release-exe/갤럭시 초기화 V8.exe' ]; then
-            args+=(--exe 'release-exe/갤럭시 초기화 V8.exe')
+          if [ "$WINDOWS_RESULT" = success ]; then
+            test -n "$EXE_NAME"
+            test -f "release-exe/$EXE_NAME"
+            args+=(--exe "release-exe/$EXE_NAME")
           fi
           python tools/prepare_app_release.py "${args[@]}"
       - name: Verify release tag points to this commit
@@ -69,9 +73,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.prepare.outputs.tag }}
           RELEASE_TITLE: ${{ steps.prepare.outputs.title }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
         run: |
           files=(release-app/galaxy-reset.apk release-app/galaxy-reset-update.json)
-          if [ -f 'release-exe/갤럭시 초기화 V8.exe' ]; then
+          if [ "$WINDOWS_RESULT" = success ]; then
             files+=(release-app/galaxy-reset-windows-*)
           fi
           gh release create "$RELEASE_TAG" "${files[@]}" --draft --target "$GITHUB_SHA" --title "$RELEASE_TITLE" --notes-file release-app/release-notes.txt
