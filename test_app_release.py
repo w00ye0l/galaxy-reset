@@ -18,12 +18,15 @@ class WindowsArchiveTests(unittest.TestCase):
             struct.pack_into('<I', payload, 60, 64)
             payload[64:68] = b'PE\0\0'
             exe.write_bytes(payload)
-            archive = package_windows(exe, root, '1.1.32')
-            with zipfile.ZipFile(archive) as bundle:
-                self.assertEqual(bundle.namelist(), ['갤럭시 초기화 1.1.32.exe'])
-                self.assertEqual(bundle.read(bundle.namelist()[0]), payload)
-            self.assertEqual(archive.with_suffix('.zip.sha256').read_text().split()[0],
-                             hashlib.sha256(archive.read_bytes()).hexdigest())
+            for version, expected in [('1.1.32', '갤럭시 초기화 v32.exe'),
+                                      ('1.1.33', '갤럭시 초기화 v33.exe')]:
+                with self.subTest(version=version):
+                    archive = package_windows(exe, root, version)
+                    with zipfile.ZipFile(archive) as bundle:
+                        self.assertEqual(bundle.namelist(), [expected])
+                        self.assertEqual(bundle.read(bundle.namelist()[0]), payload)
+                    self.assertEqual(archive.with_suffix('.zip.sha256').read_text().split()[0],
+                                     hashlib.sha256(archive.read_bytes()).hexdigest())
 
     def test_invalid_executable_cannot_be_published(self):
         with tempfile.TemporaryDirectory() as directory:

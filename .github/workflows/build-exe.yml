@@ -49,7 +49,7 @@ jobs:
           assert re.fullmatch(r'\d+\.\d+\.\d+', version), 'Invalid app version'
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'artifact_name=galaxy-reset-windows-{version}\n')
-              output.write(f'exe_name=갤럭시 초기화 {version}.exe\n')
+              output.write(f'exe_name=갤럭시 초기화 v{version.rsplit(".", 1)[-1]}.exe\n')
 
       - name: Verify bundled phone APKs
         run: python tools/prepare_phone_bundle.py --check

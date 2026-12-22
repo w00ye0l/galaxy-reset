@@ -27,7 +27,7 @@ def package_windows(exe, output, version):
             raise ValueError('Invalid Windows PE signature')
     archive = output / ('galaxy-reset-windows-' + version + '.zip')
     with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-        bundle.write(exe, arcname='갤럭시 초기화 ' + version + '.exe')
+        bundle.write(exe, arcname='갤럭시 초기화 v' + version.rsplit('.', 1)[-1] + '.exe')
     digest = sha256(archive)
     archive.with_suffix('.zip.sha256').write_text(digest + '  ' + archive.name + '\n', encoding='utf-8')
     return archive

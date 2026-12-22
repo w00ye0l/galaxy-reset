@@ -51,7 +51,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='갤럭시 초기화 ' + app_version,
+    name='갤럭시 초기화 v' + app_version.rsplit('.', 1)[-1],
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
