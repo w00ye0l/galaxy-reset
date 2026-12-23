@@ -1097,12 +1097,27 @@ def reset_font_settings(serial):
         ('global', 'bold_text', '0'),             # 굵게 표시 해제
         ('global', 'font_style_index', '0'),      # 기본 글자체
         ('secure', 'enhanced_comfort_font_value', '0'),
+        ('secure', 'font_weight_adjustment', '0'),
     ]
     logging.info('[%s] 글자 크기/글자체 초기화 시작...', serial)
     for namespace, key, value in default_settings:
-        run_command(['adb', '-s', serial, 'shell',
-                     'settings', 'put', namespace, key, value])
-    logging.info('[%s] 글자 크기/글자체 초기화 완료.', serial)
+        _pc_required(serial, ['shell', 'settings', '--user', '0', 'put', namespace, key, value])
+    _pc_required(serial, ['shell', 'settings', '--user', '0', 'delete', 'secure', 'long_press_timeout'])
+    _pc_required(serial, ['shell', 'wm', 'density', 'reset'])
+    density = _pc_required(serial, ['shell', 'wm', 'density']).stdout
+    if not re.search(r'(?m)^\s*Physical density:\s*\d+\s*$', density) or 'Override density:' in density:
+        raise RuntimeError('화면 확대 기본값 복원 확인 필요')
+    scale = _pc_required(serial, ['shell', 'settings', '--user', '0', 'get', 'system', 'font_scale']).stdout.strip()
+    try:
+        if float(scale) != 1.0:
+            raise RuntimeError('글자 크기 기본값 복원 확인 필요')
+    except ValueError as error:
+        raise RuntimeError('글자 크기 설정 조회 실패') from error
+    if _pc_required(serial, ['shell', 'settings', '--user', '0', 'get', 'secure', 'font_weight_adjustment']).stdout.strip() != '0':
+        raise RuntimeError('글자 굵기 기본값 복원 확인 필요')
+    if _pc_required(serial, ['shell', 'settings', '--user', '0', 'get', 'secure', 'long_press_timeout']).stdout.strip() != 'null':
+        raise RuntimeError('길게 누르기 시간 기본값 복원 확인 필요')
+    logging.info('[%s] 글자 크기·굵기·화면 확대·길게 누르기 시간 기본값 확인.', serial)
 
 
 def clear_call_sms_contacts(serial):
@@ -1523,7 +1538,7 @@ def launcher_widget_providers(dump):
         raise RuntimeError('위젯 영역 조회 실패')
     providers = set()
     for record in re.split(r'(?m)^\s*\[\d+\] id=', widgets[1]):
-        if 'searchIndicator=true' in record and 'qsb_' in record:
+        if 'searchIndicator=true' in record and ('qsb_' in record or 'hotseat_' in record):
             continue
         providers.update(re.findall(r'provider=ProviderId[^\n]*cmp:ComponentInfo\{([A-Za-z0-9_.]+)/', record))
     return providers - KEEP_APPS

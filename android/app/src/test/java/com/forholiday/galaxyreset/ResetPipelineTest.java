@@ -202,6 +202,39 @@ public class ResetPipelineTest {
             + " options=Bundle[{searchIndicator=true, qsb_blur_mode=1}]\nHosts:\n";
         assertTrue(ResetPipeline.widgetProviders(dump).isEmpty());
     }
+    @Test public void partiallyRegisteredHotseatSearchIsAlsoPreserved() {
+        String dump = "Widgets:\n  [0] id=119\n"
+            + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"
+            + " options=Bundle[{searchIndicator=true, hotseat_width=274}]\nHosts:\n";
+        assertTrue(ResetPipeline.widgetProviders(dump).isEmpty());
+    }
+    private static Fake fontFake(String density, String weight) {
+        return fontFake(density, weight, "null");
+    }
+    private static Fake fontFake(String density, String weight, String hold) {
+        return new Fake() {
+            @Override public ResetPipeline.Result run(String command, int seconds) {
+                commands.add(command);
+                if (command.equals("wm density")) return new ResetPipeline.Result(0, density);
+                if (command.equals("settings --user 0 get system font_scale")) return new ResetPipeline.Result(0, "1.0");
+                if (command.equals("settings --user 0 get secure font_weight_adjustment")) return new ResetPipeline.Result(0, weight);
+                if (command.equals("settings --user 0 get secure long_press_timeout")) return new ResetPipeline.Result(0, hold);
+                return new ResetPipeline.Result(0, "");
+            }
+        };
+    }
+    @Test public void fontResetAlsoRestoresDisplayZoomAndSecureBoldSetting() throws Exception {
+        Fake fake = fontFake("Physical density: 600\n", "0");
+        new ResetPipeline(fake, p -> {}, Set.of()).step(12, "en-US", "SM-S948N");
+        assertTrue(fake.commands.contains("settings --user 0 put secure font_weight_adjustment 0"));
+        assertTrue(fake.commands.contains("wm density reset"));
+        assertTrue(fake.commands.contains("settings --user 0 delete secure long_press_timeout"));
+    }
+    @Test public void fontResetCannotPassWithZoomOrBoldStillApplied() {
+        assertThrows(IOException.class, () -> new ResetPipeline(fontFake("Physical density: 600\nOverride density: 720\n", "0"), p -> {}, Set.of()).step(12, "en-US", "SM-S948N"));
+        assertThrows(IOException.class, () -> new ResetPipeline(fontFake("Physical density: 600\n", "300"), p -> {}, Set.of()).step(12, "en-US", "SM-S948N"));
+        assertThrows(IOException.class, () -> new ResetPipeline(fontFake("Physical density: 600\n", "0", "1500"), p -> {}, Set.of()).step(12, "en-US", "SM-S948N"));
+    }
     @Test public void integratedSearchFlagsDoNotHideOtherWidgetsOrOrdinaryGoogleWidgets() {
         String dump = "Widgets:\n  [0] id=119\n"
             + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"

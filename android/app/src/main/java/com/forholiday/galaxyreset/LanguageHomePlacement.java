@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 /** Runs as a short-lived shell process. Uses Samsung's normal home-screen controls. */
 public final class LanguageHomePlacement {
     private static final String LAUNCHER = "com.sec.android.app.launcher";
+    private static int holdMillis = 850;
     private static final List<HomeApp> APPS = List.of(
         new HomeApp("갤러리", Set.of("Gallery", "갤러리", "ギャラリー", "相册", "相簿", "图库", "媒體瀏覽器", "媒體瀏覽", "媒体浏览器")),
         new HomeApp("Play 스토어", Set.of("Play Store", "Play 스토어", "Play ストア", "Play 商店", "Google Play 商店")),
@@ -66,6 +67,7 @@ public final class LanguageHomePlacement {
         UiAutomation automation = null;
         int status = 1;
         try {
+            holdMillis = readHoldMillis();
             Class<?> connection = Class.forName("android.app.IUiAutomationConnection");
             Object binder = Class.forName("android.app.UiAutomationConnection").getConstructor().newInstance();
             automation = UiAutomation.class.getConstructor(Looper.class, connection).newInstance(callbacks.getLooper(), binder);
@@ -380,7 +382,7 @@ public final class LanguageHomePlacement {
         boolean released = false;
         touch("DOWN", x, y);
         try {
-            SystemClock.sleep(850);
+            SystemClock.sleep(holdMillis);
             touch("MOVE", x + (x < drop.centerX() ? 65 : -65), y + 16);
             AccessibilityNodeInfo guide = await("drag_guide_drop");
             if (guide == null) return;
@@ -579,7 +581,7 @@ public final class LanguageHomePlacement {
     }
 
     private static void openShortcutMenu(Rect icon) throws IOException {
-        input("swipe", "" + icon.centerX(), "" + icon.centerY(), "" + icon.centerX(), "" + icon.centerY(), "850");
+        input("swipe", "" + icon.centerX(), "" + icon.centerY(), "" + icon.centerX(), "" + icon.centerY(), "" + holdMillis);
     }
 
     private void tapMenuAction(Set<String> labels, String failure) throws IOException {
@@ -743,7 +745,7 @@ public final class LanguageHomePlacement {
         int x = icon.centerX(), y = icon.centerY(), tx = slot.centerX(), ty = slot.centerY();
         touch("DOWN", x, y);
         try {
-            SystemClock.sleep(850);
+            SystemClock.sleep(holdMillis);
             touch("MOVE", x + (x < grid.centerX() ? 65 : -65), y + 16);
             SystemClock.sleep(220);
             for (int i = 0; i < pagesLeft; i++) {
@@ -765,12 +767,40 @@ public final class LanguageHomePlacement {
         input("motionevent", action, Integer.toString(x), Integer.toString(y));
     }
 
+    static int configuredHoldMillis(String value) throws IOException {
+        if (value.trim().equals("null")) return 850;
+        try {
+            int delay = Integer.parseInt(value.trim());
+            if (delay < 0 || delay > 10000) throw new NumberFormatException();
+            return Math.max(850, delay + 250);
+        } catch (NumberFormatException e) {
+            throw new IOException("길게 누르기 시간 설정 확인 필요", e);
+        }
+    }
+
+    private static int readHoldMillis() throws IOException {
+        Process process = new ProcessBuilder("/system/bin/settings", "--user", "0", "get", "secure", "long_press_timeout")
+            .redirectErrorStream(true).start();
+        try {
+            if (!process.waitFor(5, TimeUnit.SECONDS) || process.exitValue() != 0)
+                throw new IOException("길게 누르기 시간 조회 실패");
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] buffer = new byte[256];
+            int count;
+            while ((count = process.getInputStream().read(buffer)) != -1) output.write(buffer, 0, count);
+            return configuredHoldMillis(new String(output.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("길게 누르기 시간 조회 중단", e);
+        } finally { process.destroyForcibly(); }
+    }
+
     private static void input(String... args) throws IOException {
         List<String> command = new ArrayList<>(List.of("/system/bin/cmd", "input"));
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         try {
-            if (!process.waitFor(3, TimeUnit.SECONDS) || process.exitValue() != 0)
+            if (!process.waitFor(Math.max(3, (holdMillis + 999) / 1000 + 2), TimeUnit.SECONDS) || process.exitValue() != 0)
                 throw new IOException("삼성 런처 입력 동작을 확인할 수 없습니다.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

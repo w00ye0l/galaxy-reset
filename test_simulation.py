@@ -130,6 +130,10 @@ class FakeFleet:
             return _cp(cmd, 0, '')
         if 'settings' in cmd and 'screen_off_timeout' in cmd and 'get' in cmd:
             return _cp(cmd, 0, '600000\n')
+        if cmd[-2:] == ['wm', 'density']:
+            return _cp(cmd, 0, 'Physical density: 600\n')
+        if 'settings' in cmd and 'get' in cmd and cmd[-1] in ('font_scale', 'font_weight_adjustment', 'long_press_timeout'):
+            return _cp(cmd, 0, {'font_scale': '1.0\n', 'font_weight_adjustment': '0\n', 'long_press_timeout': 'null\n'}[cmd[-1]])
         if 'dumpsys' in cmd and 'account' in cmd:
             return _cp(cmd, 0, 'User UserInfo{0:Owner:13}:\n  Accounts: 0\n')
         if 'dumpsys' in cmd:

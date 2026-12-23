@@ -35,6 +35,11 @@ class LauncherWidgetPolicyTests(unittest.TestCase):
                                           'searchIndicator=true, qsb_blur_mode=1') + 'Hosts:\n'
         self.assertEqual(set(), V6.launcher_widget_providers(dump))
 
+    def test_partially_registered_hotseat_search_is_allowed(self):
+        dump = 'Widgets:\n' + self.widget(0, 'com.google.android.googlequicksearchbox',
+                                          'searchIndicator=true, hotseat_width=274') + 'Hosts:\n'
+        self.assertEqual(set(), V6.launcher_widget_providers(dump))
+
     def test_weather_suggestions_and_ordinary_google_widgets_still_require_removal(self):
         packages = {'com.sec.android.daemonapp', 'com.samsung.android.smartsuggestions',
                     'com.google.android.googlequicksearchbox'}
@@ -47,6 +52,30 @@ class LauncherWidgetPolicyTests(unittest.TestCase):
     def test_unreadable_widget_section_still_fails(self):
         with self.assertRaisesRegex(RuntimeError, '위젯 영역 조회 실패'):
             V6.launcher_widget_providers('Error: permission denied')
+
+
+class FontResetTests(unittest.TestCase):
+    def run_font_reset(self, density='Physical density: 600\n', weight='0', hold='null'):
+        def command(serial, args):
+            output = density if args == ['shell', 'wm', 'density'] else weight if args[-1] == 'font_weight_adjustment' else hold if args[-1] == 'long_press_timeout' else '1.0'
+            return subprocess.CompletedProcess(args, 0, output, '')
+        with patch.object(V6, '_pc_required', side_effect=command) as run:
+            V6.reset_font_settings('TEST')
+        return run
+
+    def test_display_zoom_and_bold_are_reset_and_checked(self):
+        run = self.run_font_reset()
+        run.assert_any_call('TEST', ['shell', 'wm', 'density', 'reset'])
+        run.assert_any_call('TEST', ['shell', 'settings', '--user', '0', 'put', 'secure', 'font_weight_adjustment', '0'])
+        run.assert_any_call('TEST', ['shell', 'settings', '--user', '0', 'delete', 'secure', 'long_press_timeout'])
+
+    def test_zoom_or_bold_remaining_is_a_failure(self):
+        with self.assertRaisesRegex(RuntimeError, '화면 확대'):
+            self.run_font_reset(density='Physical density: 600\nOverride density: 720\n')
+        with self.assertRaisesRegex(RuntimeError, '글자 굵기'):
+            self.run_font_reset(weight='300')
+        with self.assertRaisesRegex(RuntimeError, '길게 누르기'):
+            self.run_font_reset(hold='1500')
 
 
 class FakeDevice:

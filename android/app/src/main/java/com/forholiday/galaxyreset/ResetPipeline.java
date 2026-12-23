@@ -262,7 +262,8 @@ final class ResetPipeline {
     private static void addWidgetProvider(String record, Set<String> result) {
         // Samsung Home's integrated search bar is a widget on newer versions.
         // Keep it, but still remove ordinary Google widgets from the workspace.
-        if (record.contains("searchIndicator=true") && record.contains("qsb_")) return;
+        if (record.contains("searchIndicator=true")
+                && (record.contains("qsb_") || record.contains("hotseat_"))) return;
         Pattern pattern = Pattern.compile("provider=ProviderId[^\\n]*cmp:ComponentInfo\\{([A-Za-z0-9_.]+)/");
         Matcher match = pattern.matcher(record);
         while (match.find()) if (!KEEP.contains(match.group(1))) result.add(match.group(1));
@@ -552,8 +553,7 @@ final class ResetPipeline {
                 settings("global navigation_bar_gesture_while_hidden 0", "secure navigation_mode 0", "global navigationbar_key_order 0",
                     "secure navigationbar_key_order 0", "global navigation_bar_gesture_hint 1");
             }
-            case 12 -> settings("system font_scale 1.0", "system device_font_scale 1.0", "global font_size 2", "global bold_text 0",
-                "global font_style_index 0", "secure enhanced_comfort_font_value 0");
+            case 12 -> resetFontSettings();
             case 14 -> {
                 for (String pkg : List.of("com.samsung.android.dialer", "com.samsung.android.messaging", "com.sec.android.app.sbrowser", "com.sec.android.app.camera")) {
                     if (pkg.equals("com.sec.android.app.sbrowser") && !installed(pkg)) {
@@ -756,6 +756,24 @@ final class ResetPipeline {
         });
         if (!advisories.isEmpty()) result.append("\n주의: ").append(String.join("\n", advisories));
         summaryText = result.toString();
+    }
+    void resetFontSettings() throws Exception {
+        settings("system font_scale 1.0", "system device_font_scale 1.0", "global font_size 2", "global bold_text 0",
+            "global font_style_index 0", "secure enhanced_comfort_font_value 0", "secure font_weight_adjustment 0");
+        required("settings --user 0 delete secure long_press_timeout");
+        required("wm density reset", 15);
+        String density = required("wm density", 15).output;
+        if (!Pattern.compile("(?m)^\\s*Physical density:\\s*\\d+\\s*$").matcher(density).find()
+                || density.contains("Override density:")) throw new IOException("화면 확대 기본값 복원 확인 필요");
+        String scale = required("settings --user 0 get system font_scale").output.trim();
+        try {
+            if (Float.parseFloat(scale) != 1.0f) throw new IOException("글자 크기 기본값 복원 확인 필요");
+        } catch (NumberFormatException e) { throw new IOException("글자 크기 설정 조회 실패", e); }
+        if (!required("settings --user 0 get secure font_weight_adjustment").output.trim().equals("0"))
+            throw new IOException("글자 굵기 기본값 복원 확인 필요");
+        if (!required("settings --user 0 get secure long_press_timeout").output.trim().equals("null"))
+            throw new IOException("길게 누르기 시간 기본값 복원 확인 필요");
+        notes.add("글자 크기·굵기·화면 확대·길게 누르기 시간 기본값 확인");
     }
     void settings(String... entries) throws Exception { for (String entry : entries) checked("settings --user 0 put " + entry, 120); }
     void cleanLive() throws Exception {
