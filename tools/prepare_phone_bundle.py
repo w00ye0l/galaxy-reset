@@ -82,6 +82,9 @@ def check():
             raise ValueError('Android APK contains an old Naver Map bundle; rebuild Android and refresh phone-app first')
         if hashlib.sha256(archive.read('assets/account_preparer.dex')).hexdigest() != sha256(ROOT / 'account_preparer.dex'):
             raise ValueError('Android APK contains a stale authenticator helper; rebuild Android and refresh phone-app')
+        if ('assets/storage_inspector.dex' not in archive.namelist()
+                or hashlib.sha256(archive.read('assets/storage_inspector.dex')).hexdigest() != sha256(ROOT / 'storage_inspector.dex')):
+            raise ValueError('Android APK contains a stale storage inspector; rebuild Android and refresh phone-app')
     update = json.loads((DEST / 'galaxy-reset-update.json').read_text(encoding='utf-8'))
     expected = update_metadata(reset)
     if update != expected:

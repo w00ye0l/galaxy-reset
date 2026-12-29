@@ -126,6 +126,8 @@ class FakeFleet:
             return _cp(cmd, 0, 'SUCCESS:NO_ESIM:No eSIM profiles found\n')
         if cmd[-1] == 'RecentTasksCleaner':
             return _cp(cmd, 0, 'SUCCESS:RECENTS_EMPTY\n')
+        if cmd[-1] == 'com.forholiday.galaxyreset.StorageInspector':
+            return _cp(cmd, 0, 'STORAGE_SCAN_V1\nFILES=0\nMARKERS=0\nERRORS=0\nEND_STORAGE_SCAN_V1\n')
         if 'find' in cmd:
             return _cp(cmd, 0, '')
         if 'settings' in cmd and 'screen_off_timeout' in cmd and 'get' in cmd:

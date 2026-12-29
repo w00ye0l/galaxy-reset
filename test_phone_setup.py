@@ -1,5 +1,6 @@
 """PC → phone provisioning regressions. Never invokes real ADB or deletes device data."""
 import hashlib
+import base64
 import json
 import shlex
 import subprocess
@@ -423,17 +424,38 @@ class FileManagerPreservationTest(unittest.TestCase):
 
 
 class StorageVerificationTest(unittest.TestCase):
-    def wipe(self, listings, deletion_code=0):
+    @staticmethod
+    def report(listing='', blocked=()):
+        paths = listing.splitlines()
+        files = [p for p in paths if p.strip() and not p.endswith('/.nomedia')
+                 and not ('/.thumbnails/' in p and p.endswith('/.database_uuid'))]
+        encode = lambda p: base64.b64encode(p.encode()).decode()
+        return ('STORAGE_SCAN_V1\nFILES=%d\nMARKERS=%d\nERRORS=%d\n' % (len(files), len(paths)-len(files), len(blocked))
+                + ''.join('BLOCKED=%s:AccessDeniedException\n' % encode(p) for p in blocked[:8])
+                + ''.join('SAMPLE=%s\n' % encode(p) for p in files[:8]) + 'END_STORAGE_SCAN_V1\n')
+
+    def wipe(self, listings, deletion_code=0, clear_failure=False, repair_failure=False):
         scans = iter(listings)
         def run(command, **kwargs):
-            if 'find' in command:
+            if 'com.forholiday.galaxyreset.StorageInspector' in command:
                 value = next(scans)
                 if isinstance(value, Exception): raise value
-                return subprocess.CompletedProcess(command, 0, value, '')
-            return subprocess.CompletedProcess(command, deletion_code, '', 'Directory not empty' if deletion_code else '')
+                if not value.startswith('STORAGE_SCAN_V1'): value = self.report(value)
+                return subprocess.CompletedProcess(command, 2 if '\nERRORS=1\n' in value else 0, value, '')
+            if command[3:6] == ['shell', 'pm', 'clear']:
+                return subprocess.CompletedProcess(command, 1 if clear_failure else 0, 'Failed' if clear_failure else 'Success', '')
+            if 'com.forholiday.galaxyreset.VideoStorageRepair' in command:
+                return subprocess.CompletedProcess(command, 1 if repair_failure else 0,
+                                                   'Unsupported' if repair_failure else 'REQUESTED:VIDEO_STORAGE_DIRECTORY_REPAIR', '')
+            if 'rm' in command:
+                return subprocess.CompletedProcess(command, deletion_code, '', 'Directory not empty' if deletion_code else '')
+            return subprocess.CompletedProcess(command, 0, '', '')
         with patch.object(V6, 'run_command', side_effect=run) as execute, patch.object(V6.time, 'sleep'):
-            V6.wipe_internal_storage('TEST')
-            return execute.call_count
+            try:
+                V6.wipe_internal_storage('TEST')
+            finally:
+                self.commands = [c.args[0] for c in execute.call_args_list]
+            return sum('rm' in c or 'com.forholiday.galaxyreset.StorageInspector' in c for c in self.commands)
 
     def test_rm_warning_does_not_override_verified_empty_storage(self):
         self.assertEqual(self.wipe([''], 1), 3)
@@ -442,8 +464,39 @@ class StorageVerificationTest(unittest.TestCase):
         self.assertEqual(self.wipe(['/storage/emulated/0/Download/customer.pdf\n', '']), 6)
 
     def test_persistent_file_stays_failure(self):
-        with self.assertRaisesRegex(RuntimeError, '자동 재시도 후에도 남음'):
+        with self.assertRaisesRegex(RuntimeError, '실제 잔여 파일'):
             self.wipe(['/storage/emulated/0/Download/customer.pdf\n'] * 2)
+
+    def test_protected_folder_clear_is_followed_by_physical_reinspection(self):
+        protected = self.report(blocked=('/storage/emulated/0/Android/data/com.samsung.android.video',))
+        self.wipe([protected, ''])
+        self.assertTrue(any(c[3:6] == ['shell', 'pm', 'clear'] and c[-1] == 'com.samsung.android.video' for c in self.commands))
+        self.assertTrue(any('com.forholiday.galaxyreset.VideoStorageRepair' in c and c[-1] == 'data' for c in self.commands))
+
+    def test_successful_clear_cannot_hide_unreadable_or_remaining_data(self):
+        protected = self.report(blocked=('/storage/emulated/0/Android/data/com.samsung.android.video',))
+        with self.assertRaisesRegex(RuntimeError, '조회·검증 불가'):
+            self.wipe([protected, protected])
+        with self.assertRaisesRegex(RuntimeError, '실제 잔여 파일'):
+            self.wipe([protected, '/storage/emulated/0/Android/data/com.samsung.android.video/files/private.mp4\n'])
+        with self.assertRaises(RuntimeError):
+            self.wipe([protected], clear_failure=True)
+
+    def test_other_protected_apps_are_not_cleared(self):
+        protected = self.report(blocked=('/storage/emulated/0/Android/data/com.alphainventor.filemanager',))
+        with self.assertRaisesRegex(RuntimeError, '조회·검증 불가'):
+            self.wipe([protected, protected])
+        self.assertFalse(any(c[3:6] == ['shell', 'pm', 'clear'] for c in self.commands))
+
+    def test_incomplete_inspector_output_cannot_pass(self):
+        with self.assertRaisesRegex(RuntimeError, '불완전'):
+            self.wipe(['STORAGE_SCAN_V1\nFILES=0'])
+
+    def test_unsupported_permission_repair_cannot_replace_actual_verification(self):
+        protected = self.report(blocked=('/storage/emulated/0/Android/data/com.samsung.android.video',))
+        self.wipe([protected, ''], repair_failure=True)
+        with self.assertRaisesRegex(RuntimeError, '조회·검증 불가'):
+            self.wipe([protected, protected], repair_failure=True)
 
     def test_unknown_inventory_and_timeout_never_count_as_success(self):
         with self.assertRaisesRegex(RuntimeError, '조회 실패'):

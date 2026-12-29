@@ -16,6 +16,7 @@ import zipfile
 import tempfile
 import phone_autostart
 import naver_account_cleanup
+import storage_verification
 from concurrent.futures import ThreadPoolExecutor, wait as futures_wait
 
 # Frozen Windows executables ignore PYTHONIOENCODING. Set streams before logging
@@ -1391,25 +1392,53 @@ def push_default_wallpaper(serial, wallpaper_file, series=None):
 def wipe_internal_storage(serial):
     """내장 메모리 전체를 삭제합니다."""
     logging.info('[%s] 내장 메모리 전체 삭제 시작', serial)
+    inspector = resource_path('storage_inspector.dex')
+    if not os.path.isfile(inspector):
+        raise RuntimeError('내부 저장소 검사 도구가 없습니다.')
+    staging = '/data/local/tmp/storage_inspector.%d.dex' % time.monotonic_ns()
+    _pc_required(serial, ['push', inspector, staging])
+    _pc_required(serial, ['shell', 'chmod', '0444', staging])
+    _pc_required(serial, ['shell', 'mv', '-f', staging, '/data/local/tmp/storage_inspector.dex'])
     # 수십 GB 삭제일 수 있어 넉넉한 타임아웃. '.*'는 '..'까지 잡아 비정상 종료를
     # 유발하므로 dotglob 안전 패턴('.[!.]*', '..?*')으로 숨김 파일만 지운다.
+    recovered = set()
+    repair_problems = []
     for attempt in range(2):
         for paths in (['/storage/emulated/0/*'],
                       ['/storage/emulated/0/.[!.]*', '/storage/emulated/0/..?*']):
             deletion = run_command(['adb', '-s', serial, 'shell', 'rm', '-rf', *paths], timeout=300)
             if deletion.returncode in (-1, 124) or (deletion.stderr or '').strip() == 'TIMEOUT':
                 raise RuntimeError('내부 저장소 삭제 시간 초과 · 재확인 필요')
-        listing = _pc_required(serial, ['shell', 'find', '/storage/emulated/0', '-type', 'f'], timeout=120).stdout
-        remaining = [path for path in listing.splitlines() if path.strip() and not path.endswith('/.nomedia')
-                     and not ('/.thumbnails/' in path and path.endswith('/.database_uuid'))]
-        if not remaining:
-            logging.info('[%s] 내장 메모리 전체 삭제 완료 · 잔여 파일 0개 확인%s', serial,
+        scan = run_command(['adb', '-s', serial, 'shell', 'CLASSPATH=/data/local/tmp/storage_inspector.dex',
+                            'app_process', '/system/bin', 'com.forholiday.galaxyreset.StorageInspector'], timeout=120, retries=0)
+        if scan.returncode in (-1, 124):
+            raise RuntimeError('내부 저장소 검사 시간 초과 · 완료 여부 확인 불가')
+        inventory = storage_verification.parse_inventory((scan.stdout or '') + (scan.stderr or ''))
+        if scan.returncode != (2 if inventory.errors else 0):
+            raise RuntimeError('내부 저장소 검사 종료 상태 불일치')
+        if inventory.verified_empty:
+            logging.info('[%s] 내장 메모리 전체 조회 완료 · 잔여 파일 0개·검증 불가 경로 0개%s', serial,
                          ' (자동 재시도 후)' if attempt else '')
             return
         if attempt == 0:
-            logging.warning('[%s] 내부 저장소 잔여 파일 %d개 · 해당 단계 자동 재시도', serial, len(remaining))
+            logging.warning('[%s] %s · 해당 단계 자동 재시도', serial, storage_verification.problem(inventory))
+            for package in sorted(storage_verification.recoverable_packages(inventory) - recovered):
+                recovered.add(package)
+                _pc_required(serial, ['shell', 'am', 'force-stop', '--user', '0', package])
+                cleared = _pc_required(serial, ['shell', 'pm', 'clear', '--user', '0', package], timeout=120)
+                if cleared.stdout.strip() != 'Success':
+                    raise RuntimeError('보호 폴더 앱 데이터 정리 확인 필요: ' + package)
+                logging.info('[%s] 보호 폴더 앱 정리 요청 확인: %s · 실제 저장소 재검사 필요', serial, package)
+                for kind in sorted(storage_verification.recoverable_kinds(inventory)):
+                    repair = run_command(['adb', '-s', serial, 'shell', 'CLASSPATH=/data/local/tmp/storage_inspector.dex',
+                                          'app_process', '/system/bin', 'com.forholiday.galaxyreset.VideoStorageRepair', kind], timeout=30, retries=0)
+                    if repair.returncode == 0 and repair.stdout.strip() == 'REQUESTED:VIDEO_STORAGE_DIRECTORY_REPAIR':
+                        logging.info('[%s] 삼성 동영상 %s 폴더 시스템 권한 복구 요청 · 실제 저장소 재검사 필요', serial, kind)
+                    else:
+                        repair_problems.append(kind)
             time.sleep(.5)
-    raise RuntimeError('내부 저장소 잔여 파일 %d개 · 자동 재시도 후에도 남음 · 삭제 완료로 처리하지 않습니다.' % len(remaining))
+    raise RuntimeError(storage_verification.problem(inventory) + ' · 자동 재시도 후에도 완료를 검증하지 못했습니다.'
+                       + (' · 시스템 권한 복구 응답 확인 필요: ' + ', '.join(repair_problems) if repair_problems else ''))
 
 
 def ensure_hotseat_apps(serial):

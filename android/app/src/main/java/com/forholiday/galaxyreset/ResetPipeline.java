@@ -345,6 +345,10 @@ final class ResetPipeline {
         }
     }
     void wipeInternalStorage() throws Exception {
+        bridge.copy("storage_inspector.dex", TMP + "storage_inspector.dex");
+        Set<String> recovered = new HashSet<>();
+        List<String> repairProblems = new ArrayList<>();
+        StorageInspector.Inventory last = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             // rm can report a directory recreated by a running system app. Verify files
             // independently rather than retaining that command warning as a reset failure.
@@ -353,16 +357,44 @@ final class ResetPipeline {
                 Result deletion = raw(command, 300);
                 if (deletion.code == 124) throw new IOException("내부 저장소 삭제 시간 초과 · 재확인 필요");
             }
-            Result listing = required("find /storage/emulated/0 -type f");
-            int remaining = remainingUserFiles(listing.output);
-            if (remaining == 0) {
-                notes.add(attempt == 0 ? "내부 저장소 잔여 파일 0개 확인" : "내부 저장소 자동 재시도 후 잔여 파일 0개 확인");
+            last = inspectStorage();
+            if (last.verifiedEmpty()) {
+                notes.add(attempt == 0 ? "내부 저장소 전체 조회 완료 · 잔여 파일 0개·검증 불가 경로 0개" : "내부 저장소 자동 재시도 후 전체 조회 완료 · 잔여 파일 0개·검증 불가 경로 0개");
                 return;
             }
-            if (attempt == 0) { pause(500); continue; }
-            manual = true;
-            warnings.add("내부 저장소 잔여 파일 " + remaining + "개 · 자동 재시도 후에도 남음 · 수동 확인 필요");
+            if (attempt == 0) {
+                // Only this known media app is eligible for app-managed recovery.
+                // Never clear accounts, File Manager SMB settings, or live infrastructure.
+                for (String pkg : StorageInspector.recoverablePackages(last)) {
+                    if (!recovered.add(pkg)) continue;
+                    Result stop = raw("am force-stop --user 0 " + quote(pkg), 30);
+                    if (stop.code != 0 || stop.truncated) throw new IOException("보호 폴더 앱 중지 확인 필요: " + pkg);
+                    Result clear = raw("pm clear --user 0 " + quote(pkg), 120);
+                    if (clear.code != 0 || clear.truncated || !clear.output.trim().equals("Success"))
+                        throw new IOException("보호 폴더 앱 데이터 정리 실패: " + pkg + " · " + StorageInspector.problem(last));
+                    notes.add("보호 폴더 앱 정리 요청 확인: " + pkg + " · 실제 저장소 재검사 필요");
+                    for (String kind : StorageInspector.recoverableKinds(last)) {
+                        Result repair = raw("CLASSPATH=" + quote(TMP + "storage_inspector.dex")
+                            + " app_process /system/bin com.forholiday.galaxyreset.VideoStorageRepair " + quote(kind), 30);
+                        if (repair.code == 0 && !repair.truncated && repair.output.trim().equals("REQUESTED:VIDEO_STORAGE_DIRECTORY_REPAIR"))
+                            notes.add("삼성 동영상 " + kind + " 폴더 시스템 권한 복구 요청 · 실제 저장소 재검사 필요");
+                        else repairProblems.add(kind);
+                    }
+                }
+                pause(500);
+            }
         }
+        throw new IOException(StorageInspector.problem(last) + " · 자동 재시도 후에도 완료를 검증하지 못했습니다."
+            + (repairProblems.isEmpty() ? "" : " · 시스템 권한 복구 응답 확인 필요: " + String.join(", ", repairProblems)));
+    }
+    StorageInspector.Inventory inspectStorage() throws Exception {
+        Result scan = raw("CLASSPATH=" + quote(TMP + "storage_inspector.dex")
+            + " app_process /system/bin com.forholiday.galaxyreset.StorageInspector", 120);
+        if (scan.truncated) throw new IOException("내부 저장소 검사 출력 잘림 · 완료 여부 확인 불가");
+        if (scan.code == 124) throw new IOException("내부 저장소 검사 시간 초과 · 완료 여부 확인 불가");
+        StorageInspector.Inventory inventory = StorageInspector.parse(scan.output);
+        if (scan.code != (inventory.errors == 0 ? 0 : 2)) throw new IOException("내부 저장소 검사 종료 상태 불일치");
+        return inventory;
     }
     private void startLauncher() throws Exception {
         if (!required("am start -W --user 0 -n " + LAUNCHER, 15).output.contains("Status: ok"))

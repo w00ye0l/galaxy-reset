@@ -34,6 +34,7 @@ a = Analysis(
         ('recent_tasks_cleaner.dex', '.'),
         ('content_cleaner.dex', '.'),
         ('esim_manager.dex', '.'),
+        ('storage_inspector.dex', '.'),
     ] + nmap_files,
     hiddenimports=[],
     hookspath=[],

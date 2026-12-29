@@ -143,12 +143,29 @@ public class ResetPipelineTest {
     static class StorageFake extends Fake {
         final Deque<ResetPipeline.Result> listings = new ArrayDeque<>();
         int deletionCode;
+        boolean clearFails;
+        boolean repairFails;
         boolean lost;
         @Override public ResetPipeline.Result run(String command, int seconds) throws Exception {
             commands.add(command);
             if (lost) throw new ResetPipeline.ConnectionLost("offline");
-            return command.startsWith("find ") ? listings.removeFirst()
-                : new ResetPipeline.Result(deletionCode, deletionCode == 0 ? "" : "Directory not empty");
+            if (command.contains("com.forholiday.galaxyreset.StorageInspector")) {
+                ResetPipeline.Result result = listings.removeFirst();
+                if (result.code() == 0 && !result.truncated() && !result.output().startsWith(StorageInspector.HEADER)) {
+                    StorageInspector.Inventory inventory = new StorageInspector.Inventory();
+                    for (String path : result.output().split("\\R")) {
+                        if (path.isBlank()) continue;
+                        if (StorageInspector.marker(path)) inventory.markers++;
+                        else { inventory.files++; if (inventory.samples.size() < 8) inventory.samples.add(path); }
+                    }
+                    return new ResetPipeline.Result(0, StorageInspector.report(inventory));
+                }
+                return result;
+            }
+            if (command.startsWith("pm clear")) return new ResetPipeline.Result(clearFails ? 1 : 0, clearFails ? "Failed" : "Success");
+            if (command.contains("com.forholiday.galaxyreset.VideoStorageRepair"))
+                return new ResetPipeline.Result(repairFails ? 1 : 0, repairFails ? "Unsupported" : "REQUESTED:VIDEO_STORAGE_DIRECTORY_REPAIR");
+            return new ResetPipeline.Result(deletionCode, deletionCode == 0 ? "" : "Directory not empty");
         }
     }
     ResetPipeline storagePipeline(StorageFake fake) {
@@ -171,8 +188,8 @@ public class ResetPipelineTest {
     @Test public void storagePersistentFilesStillRequireAttention() throws Exception {
         StorageFake fake = new StorageFake();
         for (int i = 0; i < 2; i++) fake.listings.add(new ResetPipeline.Result(0, "/storage/emulated/0/Download/customer.pdf\n"));
-        ResetPipeline pipeline = storagePipeline(fake); pipeline.step(4, "ja-JP", "SM-S948N");
-        assertTrue(pipeline.manual); assertFalse(pipeline.warnings.isEmpty());
+        ResetPipeline pipeline = storagePipeline(fake);
+        assertThrows(IOException.class, () -> pipeline.step(4, "ja-JP", "SM-S948N"));
         assertEquals(6, fake.commands.size());
     }
     @Test public void storageFailedOrTruncatedInventoryCannotPass() {
@@ -186,6 +203,51 @@ public class ResetPipelineTest {
         assertThrows(IOException.class, () -> storagePipeline(timeout).step(4, "ja-JP", "SM-S948N"));
         StorageFake lost = new StorageFake(); lost.lost = true;
         assertThrows(ResetPipeline.ConnectionLost.class, () -> storagePipeline(lost).step(4, "ja-JP", "SM-S948N"));
+    }
+    private static ResetPipeline.Result blockedStorage(String path) {
+        StorageInspector.Inventory inventory = new StorageInspector.Inventory();
+        inventory.errors = 1; inventory.blocked.add(path); inventory.reasons.add("AccessDeniedException");
+        return new ResetPipeline.Result(2, StorageInspector.report(inventory));
+    }
+    @Test public void protectedVideoFolderIsClearedAndThenPhysicallyReinspected() throws Exception {
+        StorageFake fake = new StorageFake();
+        fake.listings.add(blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video"));
+        fake.listings.add(new ResetPipeline.Result(0, ""));
+        ResetPipeline pipeline = storagePipeline(fake); pipeline.step(4, "ja-JP", "SM-S948N");
+        assertTrue(fake.commands.contains("pm clear --user 0 'com.samsung.android.video'"));
+        assertTrue(fake.commands.stream().anyMatch(s -> s.contains(".VideoStorageRepair 'data'")));
+        assertTrue(fake.commands.stream().noneMatch(s -> s.contains(".VideoStorageRepair 'obb'")));
+        assertEquals(2, fake.commands.stream().filter(s -> s.contains(".StorageInspector")).count());
+        assertTrue(pipeline.warnings.isEmpty());
+    }
+    @Test public void successfulAppClearCannotHideUnreadableStorageOrActualRemainingFiles() {
+        for (boolean unreadable : List.of(true, false)) {
+            StorageFake fake = new StorageFake();
+            fake.listings.add(blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video"));
+            fake.listings.add(unreadable ? blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video")
+                : new ResetPipeline.Result(0, StorageInspector.ROOT + "/Android/data/com.samsung.android.video/files/customer.mp4\n"));
+            assertThrows(IOException.class, () -> storagePipeline(fake).step(4, "ja-JP", "SM-S948N"));
+        }
+    }
+    @Test public void unknownProtectedFoldersNeverTriggerAppDataClearing() {
+        StorageFake fake = new StorageFake();
+        for (int i = 0; i < 2; i++) fake.listings.add(blockedStorage(StorageInspector.ROOT + "/Android/data/com.alphainventor.filemanager"));
+        assertThrows(IOException.class, () -> storagePipeline(fake).step(4, "ja-JP", "SM-S948N"));
+        assertTrue(fake.commands.stream().noneMatch(s -> s.startsWith("pm clear")));
+    }
+    @Test public void failedProtectedAppClearCannotPass() {
+        StorageFake fake = new StorageFake(); fake.clearFails = true;
+        fake.listings.add(blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video"));
+        assertThrows(IOException.class, () -> storagePipeline(fake).step(4, "ja-JP", "SM-S948N"));
+    }
+    @Test public void unsupportedRepairStillRequiresCompletePhysicalVerification() throws Exception {
+        for (boolean readable : List.of(true, false)) {
+            StorageFake fake = new StorageFake(); fake.repairFails = true;
+            fake.listings.add(blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video"));
+            fake.listings.add(readable ? new ResetPipeline.Result(0, "") : blockedStorage(StorageInspector.ROOT + "/Android/data/com.samsung.android.video"));
+            if (readable) storagePipeline(fake).step(4, "ja-JP", "SM-S948N");
+            else assertThrows(IOException.class, () -> storagePipeline(fake).step(4, "ja-JP", "SM-S948N"));
+        }
     }
     @Test public void widgetQueryReturnsOnlyActiveWidgetSection() throws Exception {
         Fake fake = new Fake() {
