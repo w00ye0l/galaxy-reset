@@ -295,12 +295,31 @@ final class ResetPipeline {
         catch (ConnectionLost e) { throw e; }
         catch (IOException e) { throw new IOException("조회 실패: dumpsys account", e); }
     }
-    static final String WIDGET_QUERY = "dump=$(dumpsys appwidget) || exit $?; printf '%s\\n' \"$dump\" | sed -n '/^[[:space:]]*Widgets:/,/^[[:space:]]*Hosts:/p'";
+    static final String WIDGET_QUERY = "dump=$(dumpsys appwidget 2>&1); code=$?; "
+        + "section=$(printf '%s\\n' \"$dump\" | sed -n '/^[[:space:]]*Widgets:/,/^[[:space:]]*Hosts:/p'); "
+        + "if [ \"$code\" -eq 0 ] && [ -n \"$section\" ]; then printf '%s\\n' \"$section\"; "
+        + "else printf 'WIDGET_DUMP_FAILED code=%s\\n' \"$code\"; printf '%s\\n' \"$dump\" | head -c 1600; fi; exit \"$code\"";
     Set<String> queryWidgetProviders() throws Exception {
-        Result result = required(WIDGET_QUERY, 3);
-        if (!result.output.contains("Widgets:") || !result.output.contains("Hosts:"))
-            throw new IOException("위젯 영역 조회 실패");
-        return widgetProviders(result.output);
+        List<String> failures = new ArrayList<>();
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                Result result = raw(WIDGET_QUERY, 5);
+                boolean complete = java.util.regex.Pattern.compile(
+                    "(?ms)^[ \\t]*Widgets:[ \\t]*\\R.*?^[ \\t]*Hosts:[ \\t]*(?:\\R|$)").matcher(result.output).find();
+                if (result.code == 0 && !result.truncated && complete
+                        && !result.output.contains("SecurityException") && !result.output.contains("Error:")) {
+                    if (!failures.isEmpty()) notes.add("위젯 조회 재시도 후 정상 · " + String.join(" | ", failures));
+                    return widgetProviders(result.output);
+                }
+                String response = result.output.isBlank() ? "<빈 응답>" : result.output;
+                failures.add(attempt + "차 code=" + result.code + " truncated=" + result.truncated
+                    + " sections=" + complete + " 응답=" + response.substring(0, Math.min(1600, response.length())));
+            } catch (ConnectionLost e) { throw e; }
+            catch (InterruptedException e) { throw e; }
+            catch (Exception e) { failures.add(attempt + "차 예외=" + e.getClass().getSimpleName() + ": " + e.getMessage()); }
+            if (attempt < 3) pause(350L * attempt);
+        }
+        throw new IOException("위젯 영역 조회 실패 · 3회 재시도 결과: " + String.join(" | ", failures));
     }
     static int remainingUserFiles(String listing) {
         int count = 0;

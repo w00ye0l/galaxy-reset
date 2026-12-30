@@ -258,6 +258,45 @@ public class ResetPipelineTest {
         };
         assertEquals(Set.of("com.widget"), new ResetPipeline(fake, p -> {}, Set.of()).queryWidgetProviders());
     }
+    @Test public void widgetQueryRetriesIncompleteAndTimeoutResponsesAndRecordsRecovery() throws Exception {
+        List<ResetPipeline.Result> replies = new ArrayList<>(List.of(
+            new ResetPipeline.Result(0, "WIDGET_DUMP_FAILED code=0\nservice starting"),
+            new ResetPipeline.Result(124, "slow dump"),
+            new ResetPipeline.Result(0, "Widgets:\nHosts:\n")));
+        ResetPipeline pipeline = new ResetPipeline(new Fake() {
+            @Override public ResetPipeline.Result run(String command, int seconds) { return replies.remove(0); }
+        }, p -> {}, Set.of());
+        assertTrue(pipeline.queryWidgetProviders().isEmpty());
+        assertTrue(replies.isEmpty());
+        assertTrue(pipeline.notes.get(0).contains("service starting"));
+        assertTrue(pipeline.notes.get(0).contains("code=124"));
+    }
+    @Test public void widgetQueryNeverAcceptsTruncatedOrIncompleteResponsesAsEmpty() {
+        for (ResetPipeline.Result response : List.of(new ResetPipeline.Result(0, ""),
+                new ResetPipeline.Result(0, "Widgets:\n"),
+                new ResetPipeline.Result(0, "Widgets:\nHosts:\n", true),
+                new ResetPipeline.Result(1, "Permission denied"))) {
+            int[] attempts = {0};
+            ResetPipeline pipeline = new ResetPipeline(new Fake() {
+                @Override public ResetPipeline.Result run(String command, int seconds) { attempts[0]++; return response; }
+            }, p -> {}, Set.of());
+            IOException error = assertThrows(IOException.class, pipeline::queryWidgetProviders);
+            assertEquals(3, attempts[0]);
+            assertTrue(error.getMessage().contains("3차 code="));
+            assertTrue(error.getMessage().contains(response.output().isBlank() ? "<빈 응답>" : response.output()));
+        }
+    }
+    @Test public void widgetQueryDoesNotRetryConnectionLoss() {
+        int[] attempts = {0};
+        ResetPipeline pipeline = new ResetPipeline(new ResetPipeline.Bridge() {
+            public ResetPipeline.Result run(String c, int seconds) throws Exception {
+                attempts[0]++; throw new ResetPipeline.ConnectionLost("disconnected");
+            }
+            public void copy(String a, String b) {}
+        }, p -> {}, Set.of());
+        assertThrows(ResetPipeline.ConnectionLost.class, pipeline::queryWidgetProviders);
+        assertEquals(1, attempts[0]);
+    }
     @Test public void integratedSearchBarDoesNotBlockWidgetCleanup() {
         String dump = "Widgets:\n  [0] id=119\n"
             + " provider=ProviderId{cmp:ComponentInfo{com.google.android.googlequicksearchbox/.PremiumSearchWidgetProvider}}\n"

@@ -5,7 +5,8 @@ V6._exec만 가짜 함대로 패치하고 run_command의 재시도·이탈 감�
 
 주입 시나리오:
   - 20대 중 2대(SIM007, SIM013)는 파이프라인 중간에 '기기 이탈'
-  - 나머지는 2% 확률의 산발적 타임아웃 (best-effort로 흡수돼야 함)
+  - SIM015의 저장소 검사는 시간 초과로 완료를 검증할 수 없어 실패해야 함
+  - 나머지는 2% 확률의 산발적 타임아웃 (재시도 가능한 작업은 복구)
 
 사용법: python3 test_simulation.py          # 검증 모드 (진행률 화면 없음)
         python3 test_simulation.py --ui     # 진행률 화면 켜고 육안 확인
@@ -35,6 +36,7 @@ class FakeFleet:
         self.installed = defaultdict(lambda: {'com.example.userapp'})
         self.just_timed_out = defaultdict(bool)
         self.step_at_drop = {}  # 이탈 시점에 돌고 있던 단계 라벨 기록용
+        self.storage_timeouts = set()
         self.pair_screen = defaultdict(lambda: 'developer')
 
     def exec(self, cmd, timeout):
@@ -59,9 +61,17 @@ class FakeFleet:
 
         if 'get-state' in cmd:
             return _cp(cmd, 0, 'device\n')
+        storage_scan = cmd[-1] == 'com.forholiday.galaxyreset.StorageInspector'
+        if storage_scan and serial == 'SIM015':
+            with self.lock:
+                self.storage_timeouts.add(serial)
+            raise subprocess.TimeoutExpired(cmd, timeout)
         # Isolated transient errors recover on retry; repeated failures are covered by provisioning unit tests.
         if random.random() < 0.02 and not self.just_timed_out[serial]:
             self.just_timed_out[serial] = True
+            if storage_scan:
+                with self.lock:
+                    self.storage_timeouts.add(serial)
             raise subprocess.TimeoutExpired(cmd, timeout)
         self.just_timed_out[serial] = False
         if 'ro.build.version.sdk' in cmd:
@@ -188,14 +198,19 @@ def main():
         check('   %s 실패 사유에 단계명 포함' % serial,
               '중 실패' in reason and '기기 연결 끊김' in reason, reason)
 
-    healthy = [s for s in SERIALS if s not in DROPPED]
+    check('③ 저장소 검사 시간 초과는 완료로 처리하지 않음',
+          'SIM015' in fleet.storage_timeouts and all(
+              s in failures and '내부 저장소' in failures[s] and '시간 초과' in failures[s]
+              for s in fleet.storage_timeouts - set(DROPPED)), '저장소 시간 초과: %s' % sorted(fleet.storage_timeouts))
+    expected_failures = set(DROPPED) | fleet.storage_timeouts
+    healthy = [s for s in SERIALS if s not in expected_failures]
     wrongly_failed = [s for s in healthy if s in failures]
-    check('③ 산발 타임아웃만 겪은 18대는 실패 아님 (best-effort 보존)',
+    check('   재시도 가능한 산발 타임아웃은 복구',
           not wrongly_failed, '오판 실패: %s' % wrongly_failed)
 
     survivors = [s for s in SERIALS if s not in failures]
-    check('④ reboot 대상에서 이탈 기기 제외',
-          all(s not in survivors for s in DROPPED) and len(survivors) == 18)
+    check('④ reboot 대상에서 이탈·저장소 검증 실패 기기 제외',
+          set(failures) == expected_failures and set(survivors) == set(healthy))
 
     tail = log_buffer.tail('SIM007')
     only_sim007 = all('SIM007' in line or '[' not in line for line in tail)
