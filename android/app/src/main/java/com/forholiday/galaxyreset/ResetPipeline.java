@@ -295,10 +295,17 @@ final class ResetPipeline {
         catch (ConnectionLost e) { throw e; }
         catch (IOException e) { throw new IOException("조회 실패: dumpsys account", e); }
     }
-    static final String WIDGET_QUERY = "dump=$(dumpsys appwidget 2>&1); code=$?; "
-        + "section=$(printf '%s\\n' \"$dump\" | sed -n '/^[[:space:]]*Widgets:/,/^[[:space:]]*Hosts:/p'); "
-        + "if [ \"$code\" -eq 0 ] && [ -n \"$section\" ]; then printf '%s\\n' \"$section\"; "
-        + "else printf 'WIDGET_DUMP_FAILED code=%s\\n' \"$code\"; printf '%s\\n' \"$dump\" | head -c 1600; fi; exit \"$code\"";
+    // Stream large dumps through stdin: Android's external printf cannot accept
+    // a single argument >= 128 KiB. pipefail preserves dumpsys errors as well.
+    static final String WIDGET_QUERY = "set -o pipefail; dumpsys appwidget 2>&1 | awk '"
+        + "{ if (length(sample) < 1600) sample = sample substr($0, 1, 1600 - length(sample)) \"\\n\" } "
+        + "/^[[:space:]]*(Permission Denial|SecurityException|DUMP TIMEOUT|Error:|Error dumping service)/ "
+        + "{ failed = 1; failure = substr($0, 1, 1600) } "
+        + "/^[[:space:]]*Widgets:[[:space:]]*$/ { widgets = 1; section = 1 } "
+        + "section { print } "
+        + "/^[[:space:]]*Hosts:[[:space:]]*$/ { if (section) hosts = 1; section = 0 } "
+        + "END { if (failed || !widgets || !hosts) { print \"WIDGET_DUMP_FAILED: incomplete or failed widget dump\"; "
+        + "if (failed) print failure; else print sample; exit 1 } }'";
     Set<String> queryWidgetProviders() throws Exception {
         List<String> failures = new ArrayList<>();
         for (int attempt = 1; attempt <= 3; attempt++) {

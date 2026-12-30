@@ -3,9 +3,9 @@
     {
       "package": "com.forholiday.galaxyreset",
       "file": "galaxy-reset.apk",
-      "versionCode": 39,
-      "versionName": "1.1.35",
-      "sha256": "a38b16ec3470a5c935a43a3876d5430385f6f1cf4530743a8f925a4aa18dbdfc"
+      "versionCode": 40,
+      "versionName": "1.1.36",
+      "sha256": "b5ad1b28c8bfef6d3f660c990ba5bc507e7400cc1aac6b405f53db75e2bdd084"
     },
     {
       "package": "moe.shizuku.privileged.api",

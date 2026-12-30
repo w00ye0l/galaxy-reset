@@ -258,6 +258,47 @@ public class ResetPipelineTest {
         };
         assertEquals(Set.of("com.widget"), new ResetPipeline(fake, p -> {}, Set.of()).queryWidgetProviders());
     }
+    private static ResetPipeline.Result runWidgetShell(String dump, int producerCode) throws Exception {
+        java.nio.file.Path input = java.nio.file.Files.createTempFile("widget-dump", ".txt");
+        try {
+            java.nio.file.Files.write(input, dump.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            // Android sh uses an external printf; model that argument limit on the host too.
+            String script = "enable -n printf; dumpsys() { cat " + ResetPipeline.quote(input.toString())
+                + "; return " + producerCode + "; }; " + ResetPipeline.WIDGET_QUERY;
+            Process process = new ProcessBuilder("bash", "-c", script).redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            return new ResetPipeline.Result(process.waitFor(), output);
+        } finally { java.nio.file.Files.deleteIfExists(input); }
+    }
+    @Test public void widgetShellStreamsDumpsLargerThanAndroidArgumentLimit() throws Exception {
+        String dump = "Providers:\n" + "irrelevant provider metadata\n".repeat(12000)
+            + "Widgets:\n  [0] id=1\n provider=ProviderId{cmp:ComponentInfo{com.widget/.Widget}}\nHosts:\n";
+        assertTrue(dump.length() > 262144);
+        ResetPipeline.Result result = runWidgetShell(dump, 0);
+        assertEquals(0, result.code());
+        assertFalse(result.output().contains("irrelevant provider"));
+        assertEquals(Set.of("com.widget"), ResetPipeline.widgetProviders(result.output()));
+    }
+    @Test public void widgetShellPreservesProducerFailureEvenWithValidSections() throws Exception {
+        assertEquals(7, runWidgetShell("Widgets:\nHosts:\n", 7).code());
+    }
+    @Test public void widgetShellRejectsServiceErrorsOutsideValidSections() throws Exception {
+        for (String error : List.of("DUMP TIMEOUT: appwidget", "Permission Denial: cannot dump",
+                "SecurityException: denied", "Error dumping service info: unavailable")) {
+            ResetPipeline.Result result = runWidgetShell("Widgets:\nHosts:\n" + error + "\n", 0);
+            assertNotEquals(0, result.code());
+            assertTrue(result.output().contains(error));
+        }
+    }
+    @Test public void widgetShellRejectsMissingSectionsAndKeepsBoundedDiagnostic() throws Exception {
+        ResetPipeline.Result result = runWidgetShell("service unavailable\n" + "x".repeat(200000), 0);
+        assertNotEquals(0, result.code());
+        assertTrue(result.output().contains("WIDGET_DUMP_FAILED"));
+        assertTrue(result.output().contains("service unavailable"));
+        assertTrue(result.output().length() < 1800);
+        assertNotEquals(0, runWidgetShell("Widgets:\nmissing hosts\n", 0).code());
+        assertEquals(0, runWidgetShell("Widgets:\nHosts:\n", 0).code());
+    }
     @Test public void widgetQueryRetriesIncompleteAndTimeoutResponsesAndRecordsRecovery() throws Exception {
         List<ResetPipeline.Result> replies = new ArrayList<>(List.of(
             new ResetPipeline.Result(0, "WIDGET_DUMP_FAILED code=0\nservice starting"),
